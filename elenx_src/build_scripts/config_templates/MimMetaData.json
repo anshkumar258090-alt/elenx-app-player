@@ -1,0 +1,13 @@
+{
+    "Organization" : [
+        {
+            "ID" : 0,
+            "Name" : "BlueStacks App Player",
+            "IsFolder" : false,
+            "ParentFolder" : -1,
+            "IsOpen" : false,
+            "IsVisible" : true,
+            "InstanceName" : "Pie64"
+        }
+    ]
+}

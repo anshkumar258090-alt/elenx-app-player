@@ -1,0 +1,11 @@
+﻿bin/
+obj/
+publish/
+*.exe
+*.7z
+*.vhd
+*.vhdx
+*.vdi
+*.gif
+*.mp4
+*.log

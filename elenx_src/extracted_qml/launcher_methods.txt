@@ -1,0 +1,745 @@
+=== 2c348c:                                        |[2c348c] com.bluestacks.launcher.activity.HomeActivity.onCreate:(Landroid/os/Bundle;)V ===
+2c349c: 1a00 eb6a                              |0000: const-string v0, "bst.guid" // string@6aeb
+2c34a0: 1a01 fb79                              |0002: const-string v1, "guid" // string@79fb
+2c34a4: 1a02 d26d                              |0004: const-string v2, "crash reason" // string@6dd2
+2c34a8: 1a03 8119                              |0006: const-string v3, "HomeActivity" // string@1981
+2c34ac: 7110 eb54 0300                         |0008: invoke-static {v3}, Lbk/a;.g:(Ljava/lang/String;)Lbk/a$c; // method@54eb
+2c34b2: 0c04                                   |000b: move-result-object v4
+2c34b4: 2205 a721                              |000c: new-instance v5, Ljava/lang/StringBuilder; // type@21a7
+2c34b8: 7010 0ec7 0500                         |000e: invoke-direct {v5}, Ljava/lang/StringBuilder;.<init>:()V // method@c70e
+2c34be: 1a06 b384                              |0011: const-string v6, "onCreate() called with: savedInstanceState = [" // string@84b3
+2c34c2: 6e20 19c7 6500                         |0013: invoke-virtual {v5, v6}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder; // method@c719
+2c34c8: 6e20 18c7 a500                         |0016: invoke-virtual {v5, v10}, Ljava/lang/StringBuilder;.append:(Ljava/lang/Object;)Ljava/lang/StringBuilder; // method@c718
+2c34ce: 1a06 5c65                              |0019: const-string v6, "]" // string@655c
+2c34d2: 6e20 19c7 6500                         |001b: invoke-virtual {v5, v6}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder; // method@c719
+2c34d8: 6e10 28c7 0500                         |001e: invoke-virtual {v5}, Ljava/lang/StringBuilder;.toString:()Ljava/lang/String; // method@c728
+2c34de: 0c05                                   |0021: move-result-object v5
+2c34e0: 1206                                   |0022: const/4 v6, #int 0 // #0
+2c34e2: 2367 b52d                              |0023: new-array v7, v6, [Ljava/lang/Object; // type@2db5
+2c34e6: 6e30 e154 5407                         |0025: invoke-virtual {v4, v5, v7}, Lbk/a$c;.a:(Ljava/lang/String;[Ljava/lang/Object;)V // method@54e1
+2c34ec: 6e10 c001 0900                         |0028: invoke-virtual {v9}, Landroid/app/Activity;.getWindow:()Landroid/view/Window; // method@01c0
+2c34f2: 0c04                                   |002b: move-result-object v4
+2c34f4: 1305 0004                              |002c: const/16 v5, #int 1024 // #400
+2c34f8: 6e30 240f 5405                         |002e: invoke-virtual {v4, v5, v5}, Landroid/view/Window;.setFlags:(II)V // method@0f24
+2c34fe: 6204 0d23                              |0031: sget-object v4, Lcom/bluestacks/launcher/activity/HomeActivity;.u:Lcom/bluestacks/launcher/activity/HomeActivity$r; // field@230d
+2c3502: 6e20 6d5c 9400                         |0033: invoke-virtual {v4, v9}, Lcom/bluestacks/launcher/activity/HomeActivity$r;.b:(Lcom/bluestacks/launcher/activity/HomeActivity;)V // method@5c6d
+2c3508: 1215                                   |0036: const/4 v5, #int 1 // #1
+2c350a: 5c95 0523                              |0037: iput-boolean v5, v9, Lcom/bluestacks/launcher/activity/HomeActivity;.m:Z // field@2305
+2c350e: 6e10 7c13 0900                         |0039: invoke-virtual {v9}, Landroidx/appcompat/app/AppCompatActivity;.getResources:()Landroid/content/res/Resources; // method@137c
+2c3514: 0c07                                   |003c: move-result-object v7
+2c3516: 6e10 3b04 0700                         |003d: invoke-virtual {v7}, Landroid/content/res/Resources;.getConfiguration:()Landroid/content/res/Configuration; // method@043b
+2c351c: 0c07                                   |0040: move-result-object v7
+2c351e: 5277 de00                              |0041: iget v7, v7, Landroid/content/res/Configuration;.orientation:I // field@00de
+2c3522: 1228                                   |0043: const/4 v8, #int 2 // #2
+2c3524: 3387 0300                              |0044: if-ne v7, v8, 0047 // +0003
+2c3528: 2802                                   |0046: goto 0048 // +0002
+2c352a: 0165                                   |0047: move v5, v6
+2c352c: 6a05 0f23                              |0048: sput-boolean v5, Lcom/bluestacks/launcher/activity/HomeActivity;.w:Z // field@230f
+2c3530: 7100 5304 0000                         |004a: invoke-static {}, Landroid/content/res/Resources;.getSystem:()Landroid/content/res/Resources; // method@0453
+2c3536: 0c05                                   |004d: move-result-object v5
+2c3538: 6e10 3f04 0500                         |004e: invoke-virtual {v5}, Landroid/content/res/Resources;.getDisplayMetrics:()Landroid/util/DisplayMetrics; // method@043f
+2c353e: 0c05                                   |0051: move-result-object v5
+2c3540: 5255 f201                              |0052: iget v5, v5, Landroid/util/DisplayMetrics;.widthPixels:I // field@01f2
+2c3544: 6705 1023                              |0054: sput v5, Lcom/bluestacks/launcher/activity/HomeActivity;.x:I // field@2310
+2c3548: 7100 5304 0000                         |0056: invoke-static {}, Landroid/content/res/Resources;.getSystem:()Landroid/content/res/Resources; // method@0453
+2c354e: 0c05                                   |0059: move-result-object v5
+2c3550: 6e10 3f04 0500                         |005a: invoke-virtual {v5}, Landroid/content/res/Resources;.getDisplayMetrics:()Landroid/util/DisplayMetrics; // method@043f
+2c3556: 0c05                                   |005d: move-result-object v5
+2c3558: 5255 f101                              |005e: iget v5, v5, Landroid/util/DisplayMetrics;.heightPixels:I // field@01f1
+2c355c: 6705 1123                              |0060: sput v5, Lcom/bluestacks/launcher/activity/HomeActivity;.y:I // field@2311
+2c3560: 7110 eb54 0300                         |0062: invoke-static {v3}, Lbk/a;.g:(Ljava/lang/String;)Lbk/a$c; // method@54eb
+2c3566: 0c03                                   |0065: move-result-object v3
+2c3568: 2205 a721                              |0066: new-instance v5, Ljava/lang/StringBuilder; // type@21a7
+2c356c: 7010 0ec7 0500                         |0068: invoke-direct {v5}, Ljava/lang/StringBuilder;.<init>:()V // method@c70e
+2c3572: 1a07 f380                              |006b: const-string v7, "mWidthPixels : " // string@80f3
+2c3576: 6e20 19c7 7500                         |006d: invoke-virtual {v5, v7}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder; // method@c719
+2c357c: 6007 1023                              |0070: sget v7, Lcom/bluestacks/launcher/activity/HomeActivity;.x:I // field@2310
+2c3580: 6e20 14c7 7500                         |0072: invoke-virtual {v5, v7}, Ljava/lang/StringBuilder;.append:(I)Ljava/lang/StringBuilder; // method@c714
+2c3586: 1a07 9800                              |0075: const-string v7, "  mHeightPixels : " // string@0098
+2c358a: 6e20 19c7 7500                         |0077: invoke-virtual {v5, v7}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder; // method@c719
+2c3590: 6007 1123                              |007a: sget v7, Lcom/bluestacks/launcher/activity/HomeActivity;.y:I // field@2311
+2c3594: 6e20 14c7 7500                         |007c: invoke-virtual {v5, v7}, Ljava/lang/StringBuilder;.append:(I)Ljava/lang/StringBuilder; // method@c714
+2c359a: 6e10 28c7 0500                         |007f: invoke-virtual {v5}, Ljava/lang/StringBuilder;.toString:()Ljava/lang/String; // method@c728
+2c35a0: 0c05                                   |0082: move-result-object v5
+2c35a2: 2366 b52d                              |0083: new-array v6, v6, [Ljava/lang/Object; // type@2db5
+2c35a6: 6e30 e154 5306                         |0085: invoke-virtual {v3, v5, v6}, Lbk/a$c;.a:(Ljava/lang/String;[Ljava/lang/Object;)V // method@54e1
+2c35ac: 6f20 0936 a900                         |0088: invoke-super {v9, v10}, Landroidx/fragment/app/FragmentActivity;.onCreate:(Landroid/os/Bundle;)V // method@3609
+2c35b2: 7100 3ef3 0000                         |008b: invoke-static {}, Lw5/a;.k:()Z // method@f33e
+2c35b8: 0a03                                   |008e: move-result v3
+2c35ba: 3903 0a00                              |008f: if-nez v3, 0099 // +000a
+2c35be: 2203 d828                              |0091: new-instance v3, Ls5/c; // type@28d8
+2c35c2: 7020 dae7 9300                         |0093: invoke-direct {v3, v9}, Ls5/c;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity;)V // method@e7da
+2c35c8: 7110 3df3 0300                         |0096: invoke-static {v3}, Lw5/a;.j:(Lw5/a;)V // method@f33d
+2c35ce: 6e20 6d5c 9400                         |0099: invoke-virtual {v4, v9}, Lcom/bluestacks/launcher/activity/HomeActivity$r;.b:(Lcom/bluestacks/launcher/activity/HomeActivity;)V // method@5c6d
+2c35d4: 7100 36f3 0000                         |009c: invoke-static {}, Lw5/a;.c:()Lz5/f; // method@f336
+2c35da: 0c03                                   |009f: move-result-object v3
+2c35dc: 6903 f722                              |00a0: sput-object v3, Lcom/bluestacks/launcher/activity/HomeActivity;.A:Lz5/f; // field@22f7
+2c35e0: 6e10 bb01 0900                         |00a2: invoke-virtual {v9}, Landroid/app/Activity;.getLayoutInflater:()Landroid/view/LayoutInflater; // method@01bb
+2c35e6: 0c03                                   |00a5: move-result-object v3
+2c35e8: 1404 1d00 0d7f                         |00a6: const v4, #float 187421735595551643977879089969815879680.000000 // #7f0d001d
+2c35ee: 1205                                   |00a9: const/4 v5, #int 0 // #0
+2c35f0: 6e30 640c 4305                         |00aa: invoke-virtual {v3, v4, v5}, Landroid/view/LayoutInflater;.inflate:(ILandroid/view/ViewGroup;)Landroid/view/View; // method@0c64
+2c35f6: 0c03                                   |00ad: move-result-object v3
+2c35f8: 6e20 9a13 3900                         |00ae: invoke-virtual {v9, v3}, Landroidx/appcompat/app/AppCompatActivity;.setContentView:(Landroid/view/View;)V // method@139a
+2c35fe: 7110 25f9 0900                         |00b1: invoke-static {v9}, Lz5/g0;.F:(Landroid/content/Context;)Z // method@f925
+2c3604: 0a03                                   |00b4: move-result v3
+2c3606: 1404 0201 0a7f                         |00b5: const v4, #float 183438696279996132591694752709519343616.000000 // #7f0a0102
+2c360c: 1245                                   |00b8: const/4 v5, #int 4 // #4
+2c360e: 3903 0800                              |00b9: if-nez v3, 00c1 // +0008
+2c3612: 7110 49f9 0900                         |00bb: invoke-static {v9}, Lz5/g0;.y:(Landroid/content/Context;)Z // method@f949
+2c3618: 0a03                                   |00be: move-result v3
+2c361a: 3803 0900                              |00bf: if-eqz v3, 00c8 // +0009
+2c361e: 6e20 7813 4900                         |00c1: invoke-virtual {v9, v4}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3624: 0c03                                   |00c4: move-result-object v3
+2c3626: 6e20 5f0e 5300                         |00c5: invoke-virtual {v3, v5}, Landroid/view/View;.setVisibility:(I)V // method@0e5f
+2c362c: 7110 49f9 0900                         |00c8: invoke-static {v9}, Lz5/g0;.y:(Landroid/content/Context;)Z // method@f949
+2c3632: 0a03                                   |00cb: move-result v3
+2c3634: 1406 8b02 0a7f                         |00cc: const v6, #float 183446667266970367698171363979274747904.000000 // #7f0a028b
+2c363a: 3803 1000                              |00cf: if-eqz v3, 00df // +0010
+2c363e: 6e20 7813 4900                         |00d1: invoke-virtual {v9, v4}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3644: 0c03                                   |00d4: move-result-object v3
+2c3646: 6e20 5f0e 5300                         |00d5: invoke-virtual {v3, v5}, Landroid/view/View;.setVisibility:(I)V // method@0e5f
+2c364c: 6e20 7813 6900                         |00d8: invoke-virtual {v9, v6}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3652: 0c03                                   |00db: move-result-object v3
+2c3654: 6e20 5f0e 5300                         |00dc: invoke-virtual {v3, v5}, Landroid/view/View;.setVisibility:(I)V // method@0e5f
+2c365a: 6e10 5603 0900                         |00df: invoke-virtual {v9}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2c3660: 0c03                                   |00e2: move-result-object v3
+2c3662: 7110 48f9 0300                         |00e3: invoke-static {v3}, Lz5/g0;.x:(Landroid/content/Context;)Z // method@f948
+2c3668: 0a03                                   |00e6: move-result v3
+2c366a: 3803 1400                              |00e7: if-eqz v3, 00fb // +0014
+2c366e: 6e20 7813 6900                         |00e9: invoke-virtual {v9, v6}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3674: 0c03                                   |00ec: move-result-object v3
+2c3676: 6e10 5603 0900                         |00ed: invoke-virtual {v9}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2c367c: 0c04                                   |00f0: move-result-object v4
+2c367e: 1405 a101 087f                         |00f1: const v5, #float 180783465191553281461484546201913131008.000000 // #7f0801a1
+2c3684: 7120 30bd 5400                         |00f4: invoke-static {v4, v5}, Lh/a;.b:(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable; // method@bd30
+2c368a: 0c04                                   |00f7: move-result-object v4
+2c368c: 6e20 0f0e 4300                         |00f8: invoke-virtual {v3, v4}, Landroid/view/View;.setBackground:(Landroid/graphics/drawable/Drawable;)V // method@0e0f
+2c3692: 6e10 c001 0900                         |00fb: invoke-virtual {v9}, Landroid/app/Activity;.getWindow:()Landroid/view/Window; // method@01c0
+2c3698: 0c03                                   |00fe: move-result-object v3
+2c369a: 6e10 190f 0300                         |00ff: invoke-virtual {v3}, Landroid/view/Window;.getDecorView:()Landroid/view/View; // method@0f19
+2c36a0: 0c03                                   |0102: move-result-object v3
+2c36a2: 1304 0006                              |0103: const/16 v4, #int 1536 // #600
+2c36a6: 6e20 520e 4300                         |0105: invoke-virtual {v3, v4}, Landroid/view/View;.setSystemUiVisibility:(I)V // method@0e52
+2c36ac: 6e10 7c5c 0900                         |0108: invoke-virtual {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.G0:()Lcom/bluestacks/launcher/widget/Desktop; // method@5c7c
+2c36b2: 0c03                                   |010b: move-result-object v3
+2c36b4: 6e10 600d 0300                         |010c: invoke-virtual {v3}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c36ba: 0c03                                   |010f: move-result-object v3
+2c36bc: 1f03 bf02                              |0110: check-cast v3, Landroid/view/ViewGroup$MarginLayoutParams; // type@02bf
+2c36c0: 7100 37f9 0000                         |0112: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c36c6: 0a04                                   |0115: move-result v4
+2c36c8: 1505 2043                              |0116: const/high16 v5, #int 1126170624 // #4320
+2c36cc: 2e04 0405                              |0118: cmpg-float v4, v4, v5
+2c36d0: 1505 2042                              |011a: const/high16 v5, #int 1109393408 // #4220
+2c36d4: 1506 1643                              |011c: const/high16 v6, #int 1125515264 // #4316
+2c36d8: 3c04 1f00                              |011e: if-gtz v4, 013d // +001f
+2c36dc: 7100 2cf9 0000                         |0120: invoke-static {}, Lz5/g0;.M:()F // method@f92c
+2c36e2: 0a04                                   |0123: move-result v4
+2c36e4: c864                                   |0124: mul-float/2addr v4, v6
+2c36e6: 7100 2af9 0000                         |0125: invoke-static {}, Lz5/g0;.K:()F // method@f92a
+2c36ec: 0a06                                   |0128: move-result v6
+2c36ee: c864                                   |0129: mul-float/2addr v4, v6
+2c36f0: 8744                                   |012a: float-to-int v4, v4
+2c36f2: 7100 2cf9 0000                         |012b: invoke-static {}, Lz5/g0;.M:()F // method@f92c
+2c36f8: 0a06                                   |012e: move-result v6
+2c36fa: c856                                   |012f: mul-float/2addr v6, v5
+2c36fc: 7100 2af9 0000                         |0130: invoke-static {}, Lz5/g0;.K:()F // method@f92a
+2c3702: 0a05                                   |0133: move-result v5
+2c3704: c856                                   |0134: mul-float/2addr v6, v5
+2c3706: 8765                                   |0135: float-to-int v5, v6
+2c3708: 5934 0c02                              |0136: iput v4, v3, Landroid/view/ViewGroup$MarginLayoutParams;.topMargin:I // field@020c
+2c370c: 5935 0a02                              |0138: iput v5, v3, Landroid/view/ViewGroup$MarginLayoutParams;.leftMargin:I // field@020a
+2c3710: 5935 0b02                              |013a: iput v5, v3, Landroid/view/ViewGroup$MarginLayoutParams;.rightMargin:I // field@020b
+2c3714: 2821                                   |013c: goto 015d // +0021
+2c3716: 7100 2cf9 0000                         |013d: invoke-static {}, Lz5/g0;.M:()F // method@f92c
+2c371c: 0a04                                   |0140: move-result v4
+2c371e: c864                                   |0141: mul-float/2addr v4, v6
+2c3720: 1506 0040                              |0142: const/high16 v6, #int 1073741824 // #4000
+2c3724: c864                                   |0144: mul-float/2addr v4, v6
+2c3726: 7100 2af9 0000                         |0145: invoke-static {}, Lz5/g0;.K:()F // method@f92a
+2c372c: 0a07                                   |0148: move-result v7
+2c372e: c874                                   |0149: mul-float/2addr v4, v7
+2c3730: 8744                                   |014a: float-to-int v4, v4
+2c3732: 7100 2cf9 0000                         |014b: invoke-static {}, Lz5/g0;.M:()F // method@f92c
+2c3738: 0a07                                   |014e: move-result v7
+2c373a: c857                                   |014f: mul-float/2addr v7, v5
+2c373c: c867                                   |0150: mul-float/2addr v7, v6
+2c373e: 7100 2af9 0000                         |0151: invoke-static {}, Lz5/g0;.K:()F // method@f92a
+2c3744: 0a05                                   |0154: move-result v5
+2c3746: c857                                   |0155: mul-float/2addr v7, v5
+2c3748: 8775                                   |0156: float-to-int v5, v7
+2c374a: 5934 0c02                              |0157: iput v4, v3, Landroid/view/ViewGroup$MarginLayoutParams;.topMargin:I // field@020c
+2c374e: 5935 0a02                              |0159: iput v5, v3, Landroid/view/ViewGroup$MarginLayoutParams;.leftMargin:I // field@020a
+2c3752: 5935 0b02                              |015b: iput v5, v3, Landroid/view/ViewGroup$MarginLayoutParams;.rightMargin:I // field@020b
+2c3756: 7010 ba5c 0900                         |015d: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.init:()V // method@5cba
+2c375c: 390a 1700                              |0160: if-nez v10, 0177 // +0017
+2c3760: 7110 49f9 0900                         |0162: invoke-static {v9}, Lz5/g0;.y:(Landroid/content/Context;)Z // method@f949
+2c3766: 0a0a                                   |0165: move-result v10
+2c3768: 390a 3800                              |0166: if-nez v10, 019e // +0038
+2c376c: 7110 25f9 0900                         |0168: invoke-static {v9}, Lz5/g0;.F:(Landroid/content/Context;)Z // method@f925
+2c3772: 0a0a                                   |016b: move-result v10
+2c3774: 390a 3200                              |016c: if-nez v10, 019e // +0032
+2c3778: 220a 820e                              |016e: new-instance v10, Lcom/bluestacks/launcher/activity/HomeActivity$m; // type@0e82
+2c377c: 7020 5b5c 9a00                         |0170: invoke-direct {v10, v9}, Lcom/bluestacks/launcher/activity/HomeActivity$m;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity;)V // method@5c5b
+2c3782: 6e10 4bc7 0a00                         |0173: invoke-virtual {v10}, Ljava/lang/Thread;.start:()V // method@c74b
+2c3788: 2828                                   |0176: goto 019e // +0028
+2c378a: 1a0a d76f                              |0177: const-string v10, "dock_data" // string@6fd7
+2c378e: 7120 29f9 a900                         |0179: invoke-static {v9, v10}, Lz5/g0;.J:(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; // method@f929
+2c3794: 0c0a                                   |017c: move-result-object v10
+2c3796: 380a 2100                              |017d: if-eqz v10, 019e // +0021
+2c379a: 1a03 0000                              |017f: const-string v3, "" // string@0000
+2c379e: 6e20 dbc6 3a00                         |0181: invoke-virtual {v10, v3}, Ljava/lang/String;.equals:(Ljava/lang/Object;)Z // method@c6db
+2c37a4: 0a03                                   |0184: move-result v3
+2c37a6: 3903 1900                              |0185: if-nez v3, 019e // +0019
+2c37aa: 2203 241e                              |0187: new-instance v3, Ld8/s; // type@1e24
+2c37ae: 7010 37b2 0300                         |0189: invoke-direct {v3}, Ld8/s;.<init>:()V // method@b237
+2c37b4: 1c04 a20e                              |018c: const-class v4, Lcom/bluestacks/launcher/model/PromotionApps; // type@0ea2
+2c37b8: 6e30 38b2 a304                         |018e: invoke-virtual {v3, v10, v4}, Ld8/s;.u:(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object; // method@b238
+2c37be: 0c0a                                   |0191: move-result-object v10
+2c37c0: 1f0a a20e                              |0192: check-cast v10, Lcom/bluestacks/launcher/model/PromotionApps; // type@0ea2
+2c37c4: 5b9a fa22                              |0194: iput-object v10, v9, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2c37c8: 7020 755c a900                         |0196: invoke-direct {v9, v10}, Lcom/bluestacks/launcher/activity/HomeActivity;.C1:(Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5c75
+2c37ce: 2805                                   |0199: goto 019e // +0005
+2c37d0: 0d0a                                   |019a: move-exception v10
+2c37d2: 6e10 5cc7 0a00                         |019b: invoke-virtual {v10}, Ljava/lang/Throwable;.printStackTrace:()V // method@c75c
+2c37d8: 7010 e25c 0900                         |019e: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.z0:()V // method@5ce2
+2c37de: 7010 815c 0900                         |01a1: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.I1:()V // method@5c81
+2c37e4: 7010 dd5c 0900                         |01a4: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.w1:()V // method@5cdd
+2c37ea: 6e10 5603 0900                         |01a7: invoke-virtual {v9}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2c37f0: 0c0a                                   |01aa: move-result-object v10
+2c37f2: 7110 01e8 0a00                         |01ab: invoke-static {v10}, Lsa/g;.u:(Landroid/content/Context;)Lsa/g; // method@e801
+2c37f8: 7100 8db0 0000                         |01ae: invoke-static {}, Lcom/google/firebase/messaging/FirebaseMessaging;.o:()Lcom/google/firebase/messaging/FirebaseMessaging; // method@b08d
+2c37fe: 0c0a                                   |01b1: move-result-object v10
+2c3800: 6e10 8eb0 0a00                         |01b2: invoke-virtual {v10}, Lcom/google/firebase/messaging/FirebaseMessaging;.r:()Lcom/google/android/gms/tasks/Task; // method@b08e
+2c3806: 0c0a                                   |01b5: move-result-object v10
+2c3808: 2203 830e                              |01b6: new-instance v3, Lcom/bluestacks/launcher/activity/HomeActivity$n; // type@0e83
+2c380c: 7020 5d5c 9300                         |01b8: invoke-direct {v3, v9}, Lcom/bluestacks/launcher/activity/HomeActivity$n;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity;)V // method@5c5d
+2c3812: 6e20 0cb0 3a00                         |01bb: invoke-virtual {v10, v3}, Lcom/google/android/gms/tasks/Task;.addOnCompleteListener:(Lcom/google/android/gms/tasks/OnCompleteListener;)Lcom/google/android/gms/tasks/Task; // method@b00c
+2c3818: 140a 8c02 0a7f                         |01be: const v10, #float 183446687549379971349841787926526033920.000000 // #7f0a028c
+2c381e: 6e20 7813 a900                         |01c1: invoke-virtual {v9, v10}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3824: 0c0a                                   |01c4: move-result-object v10
+2c3826: 1f0a 2a03                              |01c5: check-cast v10, Landroid/widget/EditText; // type@032a
+2c382a: 2203 ec27                              |01c7: new-instance v3, Lr5/a; // type@27ec
+2c382e: 7030 21e3 930a                         |01c9: invoke-direct {v3, v9, v10}, Lr5/a;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity;Landroid/widget/EditText;)V // method@e321
+2c3834: 6e20 3b0e 3a00                         |01cc: invoke-virtual {v10, v3}, Landroid/view/View;.setOnTouchListener:(Landroid/view/View$OnTouchListener;)V // method@0e3b
+2c383a: 1403 8d02 0a7f                         |01cf: const v3, #float 183446707831789575001512211873777319936.000000 // #7f0a028d
+2c3840: 6e20 7813 3900                         |01d2: invoke-virtual {v9, v3}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c3846: 0c03                                   |01d5: move-result-object v3
+2c3848: 2204 f727                              |01d6: new-instance v4, Lr5/l; // type@27f7
+2c384c: 7030 37e3 940a                         |01d8: invoke-direct {v4, v9, v10}, Lr5/l;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity;Landroid/widget/EditText;)V // method@e337
+2c3852: 6e20 3b0e 4300                         |01db: invoke-virtual {v3, v4}, Landroid/view/View;.setOnTouchListener:(Landroid/view/View$OnTouchListener;)V // method@0e3b
+2c3858: 6e10 b601 0900                         |01de: invoke-virtual {v9}, Landroid/app/Activity;.getApplication:()Landroid/app/Application; // method@01b6
+2c385e: 0c0a                                   |01e1: move-result-object v10
+2c3860: 7110 7f3a 0a00                         |01e2: invoke-static {v10}, Landroidx/lifecycle/b1$a;.f:(Landroid/app/Application;)Landroidx/lifecycle/b1$a; // method@3a7f
+2c3866: 0c0a                                   |01e5: move-result-object v10
+2c3868: 1c03 2600                              |01e6: const-class v3, La6/e; // type@0026
+2c386c: 6e20 7b3a 3a00                         |01e8: invoke-virtual {v10, v3}, Landroidx/lifecycle/b1$a;.create:(Ljava/lang/Class;)Landroidx/lifecycle/z0; // method@3a7b
+2c3872: 0c0a                                   |01eb: move-result-object v10
+2c3874: 1f0a 2600                              |01ec: check-cast v10, La6/e; // type@0026
+2c3878: 5b9a 0323                              |01ee: iput-object v10, v9, Lcom/bluestacks/launcher/activity/HomeActivity;.k:La6/e; // field@2303
+2c387c: 7010 7f5c 0900                         |01f0: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.H1:()V // method@5c7f
+2c3882: 7010 775c 0900                         |01f3: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.D1:()V // method@5c77
+2c3888: 7010 d55c 0900                         |01f6: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.s1:()V // method@5cd5
+2c388e: 2845                                   |01f9: goto 023e // +0045
+2c3890: 0d0a                                   |01fa: move-exception v10
+2c3892: 7100 75b0 0000                         |01fb: invoke-static {}, Lcom/google/firebase/crashlytics/a;.e:()Lcom/google/firebase/crashlytics/a; // method@b075
+2c3898: 0c03                                   |01fe: move-result-object v3
+2c389a: 1a04 3471                              |01ff: const-string v4, "error while getting remote nowgg signin conf" // string@7134
+2c389e: 6e20 76b0 4300                         |0201: invoke-virtual {v3, v4}, Lcom/google/firebase/crashlytics/a;.h:(Ljava/lang/String;)V // method@b076
+2c38a4: 1a04 337f                              |0204: const-string v4, "loadRemoteNowggSignInConf exception" // string@7f33
+2c38a8: 6e30 78b0 2304                         |0206: invoke-virtual {v3, v2, v4}, Lcom/google/firebase/crashlytics/a;.l:(Ljava/lang/String;Ljava/lang/String;)V // method@b078
+2c38ae: 6e10 5603 0900                         |0209: invoke-virtual {v9}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2c38b4: 0c04                                   |020c: move-result-object v4
+2c38b6: 7120 01b2 0400                         |020d: invoke-static {v4, v0}, Ld6/b;.a:(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; // method@b201
+2c38bc: 0c04                                   |0210: move-result-object v4
+2c38be: 6e30 78b0 1304                         |0211: invoke-virtual {v3, v1, v4}, Lcom/google/firebase/crashlytics/a;.l:(Ljava/lang/String;Ljava/lang/String;)V // method@b078
+2c38c4: 7100 75b0 0000                         |0214: invoke-static {}, Lcom/google/firebase/crashlytics/a;.e:()Lcom/google/firebase/crashlytics/a; // method@b075
+2c38ca: 0c03                                   |0217: move-result-object v3
+2c38cc: 6e20 77b0 a300                         |0218: invoke-virtual {v3, v10}, Lcom/google/firebase/crashlytics/a;.i:(Ljava/lang/Throwable;)V // method@b077
+2c38d2: 6e10 5cc7 0a00                         |021b: invoke-virtual {v10}, Ljava/lang/Throwable;.printStackTrace:()V // method@c75c
+2c38d8: 2820                                   |021e: goto 023e // +0020
+2c38da: 0d0a                                   |021f: move-exception v10
+2c38dc: 7100 75b0 0000                         |0220: invoke-static {}, Lcom/google/firebase/crashlytics/a;.e:()Lcom/google/firebase/crashlytics/a; // method@b075
+2c38e2: 0c03                                   |0223: move-result-object v3
+2c38e4: 1a04 1386                              |0224: const-string v4, "oncreate exception in launcher" // string@8613
+2c38e8: 6e20 76b0 4300                         |0226: invoke-virtual {v3, v4}, Lcom/google/firebase/crashlytics/a;.h:(Ljava/lang/String;)V // method@b076
+2c38ee: 6e30 78b0 2304                         |0229: invoke-virtual {v3, v2, v4}, Lcom/google/firebase/crashlytics/a;.l:(Ljava/lang/String;Ljava/lang/String;)V // method@b078
+2c38f4: 6e10 5603 0900                         |022c: invoke-virtual {v9}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2c38fa: 0c02                                   |022f: move-result-object v2
+2c38fc: 7120 01b2 0200                         |0230: invoke-static {v2, v0}, Ld6/b;.a:(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; // method@b201
+2c3902: 0c00                                   |0233: move-result-object v0
+2c3904: 6e30 78b0 1300                         |0234: invoke-virtual {v3, v1, v0}, Lcom/google/firebase/crashlytics/a;.l:(Ljava/lang/String;Ljava/lang/String;)V // method@b078
+2c390a: 7100 75b0 0000                         |0237: invoke-static {}, Lcom/google/firebase/crashlytics/a;.e:()Lcom/google/firebase/crashlytics/a; // method@b075
+2c3910: 0c00                                   |023a: move-result-object v0
+2c3912: 6e20 77b0 a000                         |023b: invoke-virtual {v0, v10}, Lcom/google/firebase/crashlytics/a;.i:(Ljava/lang/Throwable;)V // method@b077
+2c3918: 0e00                                   |023e: return-void
+=== 2bef08:                                        |[2bef08] com.bluestacks.launcher.activity.HomeActivity$g.b:(Lxj/d;Lxj/d0;)V ===
+2bef18: 6e10 8df5 0500                         |0000: invoke-virtual {v5}, Lxj/d0;.d:()Z // method@f58d
+2bef1e: 0a04                                   |0003: move-result v4
+2bef20: 1200                                   |0004: const/4 v0, #int 0 // #0
+2bef22: 1a01 8119                              |0005: const-string v1, "HomeActivity" // string@1981
+2bef26: 3804 d200                              |0007: if-eqz v4, 00d9 // +00d2
+2bef2a: 7110 eb54 0100                         |0009: invoke-static {v1}, Lbk/a;.g:(Ljava/lang/String;)Lbk/a$c; // method@54eb
+2bef30: 0c04                                   |000c: move-result-object v4
+2bef32: 1a01 9d92                              |000d: const-string v1, "success for PromotedApps api call" // string@929d
+2bef36: 2300 b52d                              |000f: new-array v0, v0, [Ljava/lang/Object; // type@2db5
+2bef3a: 6e30 e154 1400                         |0011: invoke-virtual {v4, v1, v0}, Lbk/a$c;.a:(Ljava/lang/String;[Ljava/lang/Object;)V // method@54e1
+2bef40: 2204 241e                              |0014: new-instance v4, Ld8/s; // type@1e24
+2bef44: 7010 37b2 0400                         |0016: invoke-direct {v4}, Ld8/s;.<init>:()V // method@b237
+2bef4a: 6e10 8cf5 0500                         |0019: invoke-virtual {v5}, Lxj/d0;.a:()Ljava/lang/Object; // method@f58c
+2bef50: 0c05                                   |001c: move-result-object v5
+2bef52: 1f05 a521                              |001d: check-cast v5, Ljava/lang/String; // type@21a5
+2bef56: 1c00 a20e                              |001f: const-class v0, Lcom/bluestacks/launcher/model/PromotionApps; // type@0ea2
+2bef5a: 6e30 38b2 5400                         |0021: invoke-virtual {v4, v5, v0}, Ld8/s;.u:(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object; // method@b238
+2bef60: 0c04                                   |0024: move-result-object v4
+2bef62: 1f04 a20e                              |0025: check-cast v4, Lcom/bluestacks/launcher/model/PromotionApps; // type@0ea2
+2bef66: 5435 dc22                              |0027: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bef6a: 5b54 fa22                              |0029: iput-object v4, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bef6e: 6e10 5603 0500                         |002b: invoke-virtual {v5}, Landroid/content/Context;.getApplicationContext:()Landroid/content/Context; // method@0356
+2bef74: 0c04                                   |002e: move-result-object v4
+2bef76: 7110 35f6 0400                         |002f: invoke-static {v4}, Ly5/c;.c:(Landroid/content/Context;)Ly5/c; // method@f635
+2bef7c: 0c04                                   |0032: move-result-object v4
+2bef7e: 1c05 a72b                              |0033: const-class v5, Ly5/a; // type@2ba7
+2bef82: 6e20 34f6 5400                         |0035: invoke-virtual {v4, v5}, Ly5/c;.b:(Ljava/lang/Class;)Ljava/lang/Object; // method@f634
+2bef88: 0c04                                   |0038: move-result-object v4
+2bef8a: 1f04 a72b                              |0039: check-cast v4, Ly5/a; // type@2ba7
+2bef8e: 5435 dc22                              |003b: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bef92: 5455 fa22                              |003d: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bef96: 6e10 b45d 0500                         |003f: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2bef9c: 0c05                                   |0042: move-result-object v5
+2bef9e: 3805 8900                              |0043: if-eqz v5, 00cc // +0089
+2befa2: 5435 dc22                              |0045: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2befa6: 5455 fa22                              |0047: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2befaa: 6e10 b45d 0500                         |0049: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2befb0: 0c05                                   |004c: move-result-object v5
+2befb2: 6e10 d25d 0500                         |004d: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getUserAgent:()Ljava/lang/String; // method@5dd2
+2befb8: 0c05                                   |0050: move-result-object v5
+2befba: 1a00 0000                              |0051: const-string v0, "" // string@0000
+2befbe: 3805 1400                              |0053: if-eqz v5, 0067 // +0014
+2befc2: 5435 dc22                              |0055: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2befc6: 5455 fa22                              |0057: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2befca: 6e10 b45d 0500                         |0059: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2befd0: 0c05                                   |005c: move-result-object v5
+2befd2: 6e10 d25d 0500                         |005d: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getUserAgent:()Ljava/lang/String; // method@5dd2
+2befd8: 0c05                                   |0060: move-result-object v5
+2befda: 6e20 dbc6 0500                         |0061: invoke-virtual {v5, v0}, Ljava/lang/String;.equals:(Ljava/lang/Object;)Z // method@c6db
+2befe0: 0a05                                   |0064: move-result v5
+2befe2: 3805 0f00                              |0065: if-eqz v5, 0074 // +000f
+2befe6: 5435 dc22                              |0067: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2befea: 5455 fa22                              |0069: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2befee: 6e10 b45d 0500                         |006b: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2beff4: 0c05                                   |006e: move-result-object v5
+2beff6: 1a01 494f                              |006f: const-string v1, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/103.0.0.0 Safari/537.36" // string@4f49
+2beffa: 6e20 d55d 1500                         |0071: invoke-virtual {v5, v1}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.setUserAgent:(Ljava/lang/String;)V // method@5dd5
+2bf000: 5435 dc22                              |0074: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf004: 5455 fa22                              |0076: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf008: 6e10 b45d 0500                         |0078: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2bf00e: 0c05                                   |007b: move-result-object v5
+2bf010: 6e10 d15d 0500                         |007c: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getServerUrl:()Ljava/lang/String; // method@5dd1
+2bf016: 0c05                                   |007f: move-result-object v5
+2bf018: 3805 4400                              |0080: if-eqz v5, 00c4 // +0044
+2bf01c: 5435 dc22                              |0082: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf020: 5455 fa22                              |0084: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf024: 6e10 b45d 0500                         |0086: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2bf02a: 0c05                                   |0089: move-result-object v5
+2bf02c: 6e10 d15d 0500                         |008a: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getServerUrl:()Ljava/lang/String; // method@5dd1
+2bf032: 0c05                                   |008d: move-result-object v5
+2bf034: 6e20 dbc6 0500                         |008e: invoke-virtual {v5, v0}, Ljava/lang/String;.equals:(Ljava/lang/Object;)Z // method@c6db
+2bf03a: 0a05                                   |0091: move-result v5
+2bf03c: 3805 0300                              |0092: if-eqz v5, 0095 // +0003
+2bf040: 2830                                   |0094: goto 00c4 // +0030
+2bf042: 5435 dc22                              |0095: iget-object v5, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf046: 5455 fa22                              |0097: iget-object v5, v5, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf04a: 6e10 b45d 0500                         |0099: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2bf050: 0c05                                   |009c: move-result-object v5
+2bf052: 6e10 d25d 0500                         |009d: invoke-virtual {v5}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getUserAgent:()Ljava/lang/String; // method@5dd2
+2bf058: 0c05                                   |00a0: move-result-object v5
+2bf05a: 5430 dc22                              |00a1: iget-object v0, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf05e: 1a01 f06a                              |00a3: const-string v1, "bst.locale" // string@6af0
+2bf062: 1a02 a570                              |00a5: const-string v2, "en-US" // string@70a5
+2bf066: 7130 02b2 1002                         |00a7: invoke-static {v0, v1, v2}, Ld6/b;.b:(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; // method@b202
+2bf06c: 0c00                                   |00aa: move-result-object v0
+2bf06e: 5431 dc22                              |00ab: iget-object v1, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf072: 5411 fa22                              |00ad: iget-object v1, v1, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf076: 6e10 b45d 0100                         |00af: invoke-virtual {v1}, Lcom/bluestacks/launcher/model/PromotionApps;.getCpmStar:()Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar; // method@5db4
+2bf07c: 0c01                                   |00b2: move-result-object v1
+2bf07e: 6e10 d15d 0100                         |00b3: invoke-virtual {v1}, Lcom/bluestacks/launcher/model/SuggestedAppsCPMStar;.getServerUrl:()Ljava/lang/String; // method@5dd1
+2bf084: 0c01                                   |00b6: move-result-object v1
+2bf086: 7240 2ef6 5410                         |00b7: invoke-interface {v4, v5, v0, v1}, Ly5/a;.a:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lxj/d; // method@f62e
+2bf08c: 0c04                                   |00ba: move-result-object v4
+2bf08e: 2205 7a0e                              |00bb: new-instance v5, Lcom/bluestacks/launcher/activity/HomeActivity$g$a; // type@0e7a
+2bf092: 7020 3d5c 3500                         |00bd: invoke-direct {v5, v3}, Lcom/bluestacks/launcher/activity/HomeActivity$g$a;.<init>:(Lcom/bluestacks/launcher/activity/HomeActivity$g;)V // method@5c3d
+2bf098: 7220 90f5 5400                         |00c0: invoke-interface {v4, v5}, Lxj/d;.u:(Lxj/f;)V // method@f590
+2bf09e: 283b                                   |00c3: goto 00fe // +003b
+2bf0a0: 5434 dc22                              |00c4: iget-object v4, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf0a4: 5445 fa22                              |00c6: iget-object v5, v4, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf0a8: 7120 c15c 5400                         |00c8: invoke-static {v4, v5}, Lcom/bluestacks/launcher/activity/HomeActivity;.m0:(Lcom/bluestacks/launcher/activity/HomeActivity;Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5cc1
+2bf0ae: 0e00                                   |00cb: return-void
+2bf0b0: 5434 dc22                              |00cc: iget-object v4, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf0b4: 5445 fa22                              |00ce: iget-object v5, v4, Lcom/bluestacks/launcher/activity/HomeActivity;.b:Lcom/bluestacks/launcher/model/PromotionApps; // field@22fa
+2bf0b8: 7120 c15c 5400                         |00d0: invoke-static {v4, v5}, Lcom/bluestacks/launcher/activity/HomeActivity;.m0:(Lcom/bluestacks/launcher/activity/HomeActivity;Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5cc1
+2bf0be: 0e00                                   |00d3: return-void
+2bf0c0: 0d04                                   |00d4: move-exception v4
+2bf0c2: 6e10 5cc7 0400                         |00d5: invoke-virtual {v4}, Ljava/lang/Throwable;.printStackTrace:()V // method@c75c
+2bf0c8: 2826                                   |00d8: goto 00fe // +0026
+2bf0ca: 7110 eb54 0100                         |00d9: invoke-static {v1}, Lbk/a;.g:(Ljava/lang/String;)Lbk/a$c; // method@54eb
+2bf0d0: 0c04                                   |00dc: move-result-object v4
+2bf0d2: 1a05 0c95                              |00dd: const-string v5, "unsuccessful response for offer PromotedApps" // string@950c
+2bf0d6: 2300 b52d                              |00df: new-array v0, v0, [Ljava/lang/Object; // type@2db5
+2bf0da: 6e30 e154 5400                         |00e1: invoke-virtual {v4, v5, v0}, Lbk/a$c;.a:(Ljava/lang/String;[Ljava/lang/Object;)V // method@54e1
+2bf0e0: 5434 dc22                              |00e4: iget-object v4, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf0e4: 1405 0301 0a7f                         |00e6: const v5, #float 183438716562405736243365176656770629632.000000 // #7f0a0103
+2bf0ea: 6e20 7813 5400                         |00e9: invoke-virtual {v4, v5}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2bf0f0: 0c04                                   |00ec: move-result-object v4
+2bf0f2: 1305 0800                              |00ed: const/16 v5, #int 8 // #8
+2bf0f6: 6e20 5f0e 5400                         |00ef: invoke-virtual {v4, v5}, Landroid/view/View;.setVisibility:(I)V // method@0e5f
+2bf0fc: 5434 dc22                              |00f2: iget-object v4, v3, Lcom/bluestacks/launcher/activity/HomeActivity$g;.a:Lcom/bluestacks/launcher/activity/HomeActivity; // field@22dc
+2bf100: 1400 0201 0a7f                         |00f4: const v0, #float 183438696279996132591694752709519343616.000000 // #7f0a0102
+2bf106: 6e20 7813 0400                         |00f7: invoke-virtual {v4, v0}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2bf10c: 0c04                                   |00fa: move-result-object v4
+2bf10e: 6e20 5f0e 5400                         |00fb: invoke-virtual {v4, v5}, Landroid/view/View;.setVisibility:(I)V // method@0e5f
+2bf114: 0e00                                   |00fe: return-void
+=== 2c1224:                                        |[2c1224] com.bluestacks.launcher.activity.HomeActivity.l0:(Lcom/bluestacks/launcher/activity/HomeActivity;)V ===
+2c1234: 7010 895c 0000                         |0000: invoke-direct {v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.M0:()V // method@5c89
+2c123a: 0e00                                   |0003: return-void
+=== 2c1788:                                        |[2c1788] com.bluestacks.launcher.activity.HomeActivity.z0:()V ===
+2c1798: 7100 2cf9 0000                         |0000: invoke-static {}, Lz5/g0;.M:()F // method@f92c
+2c179e: 0a00                                   |0003: move-result v0
+2c17a0: 1401 0201 0a7f                         |0004: const v1, #float 183438696279996132591694752709519343616.000000 // #7f0a0102
+2c17a6: 6e20 7813 1b00                         |0007: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c17ac: 0c01                                   |000a: move-result-object v1
+2c17ae: 1f01 3703                              |000b: check-cast v1, Landroid/widget/LinearLayout; // type@0337
+2c17b2: 6e10 600d 0100                         |000d: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c17b8: 0c01                                   |0010: move-result-object v1
+2c17ba: 1f01 5905                              |0011: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c17be: 1402 0040 b544                         |0013: const v2, #float 1450.000000 // #44b54000
+2c17c4: c802                                   |0016: mul-float/2addr v2, v0
+2c17c6: 8722                                   |0017: float-to-int v2, v2
+2c17c8: 5912 0d02                              |0018: iput v2, v1, Landroid/view/ViewGroup$MarginLayoutParams;.width:I // field@020d
+2c17cc: 1503 8c43                              |001a: const/high16 v3, #int 1133248512 // #438c
+2c17d0: c803                                   |001c: mul-float/2addr v3, v0
+2c17d2: 8733                                   |001d: float-to-int v3, v3
+2c17d4: 5913 0902                              |001e: iput v3, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c17d8: 1401 4d03 0a7f                         |0020: const v1, #float 183450602054433476122233609746024235008.000000 // #7f0a034d
+2c17de: 6e20 7813 1b00                         |0023: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c17e4: 0c01                                   |0026: move-result-object v1
+2c17e6: 7110 21f9 0b00                         |0027: invoke-static {v11}, Lz5/g0;.B:(Landroid/content/Context;)Z // method@f921
+2c17ec: 0a03                                   |002a: move-result v3
+2c17ee: 1204                                   |002b: const/4 v4, #int 0 // #0
+2c17f0: 3803 0500                              |002c: if-eqz v3, 0031 // +0005
+2c17f4: 6e20 100e 4100                         |002e: invoke-virtual {v1, v4}, Landroid/view/View;.setBackgroundColor:(I)V // method@0e10
+2c17fa: 6e10 600d 0100                         |0031: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1800: 0c01                                   |0034: move-result-object v1
+2c1802: 1f01 2e03                              |0035: check-cast v1, Landroid/widget/FrameLayout$LayoutParams; // type@032e
+2c1806: 5912 4802                              |0037: iput v2, v1, Landroid/widget/FrameLayout$LayoutParams;.width:I // field@0248
+2c180a: 1502 0c43                              |0039: const/high16 v2, #int 1124859904 // #430c
+2c180e: c802                                   |003b: mul-float/2addr v2, v0
+2c1810: 8722                                   |003c: float-to-int v2, v2
+2c1812: 5912 4402                              |003d: iput v2, v1, Landroid/widget/FrameLayout$LayoutParams;.height:I // field@0244
+2c1816: 7100 20f9 0000                         |003f: invoke-static {}, Lz5/g0;.A:()Z // method@f920
+2c181c: 0a01                                   |0042: move-result v1
+2c181e: 3901 0500                              |0043: if-nez v1, 0048 // +0005
+2c1822: 1301 6e00                              |0045: const/16 v1, #int 110 // #6e
+2c1826: 2803                                   |0047: goto 004a // +0003
+2c1828: 1301 7800                              |0048: const/16 v1, #int 120 // #78
+2c182c: 1402 9801 0a7f                         |004a: const v2, #float 183441738641436680342258344797212246016.000000 // #7f0a0198
+2c1832: 6e20 7813 2b00                         |004d: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1838: 0c02                                   |0050: move-result-object v2
+2c183a: 6e10 600d 0200                         |0051: invoke-virtual {v2}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1840: 0c02                                   |0054: move-result-object v2
+2c1842: 1f02 5905                              |0055: check-cast v2, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1846: 1503 1042                              |0057: const/high16 v3, #int 1108344832 // #4210
+2c184a: c803                                   |0059: mul-float/2addr v3, v0
+2c184c: 8733                                   |005a: float-to-int v3, v3
+2c184e: 5923 0902                              |005b: iput v3, v2, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1852: 1505 1842                              |005d: const/high16 v5, #int 1108869120 // #4218
+2c1856: c805                                   |005f: mul-float/2addr v5, v0
+2c1858: 8755                                   |0060: float-to-int v5, v5
+2c185a: 5925 0802                              |0061: iput v5, v2, Landroid/view/ViewGroup$MarginLayoutParams;.bottomMargin:I // field@0208
+2c185e: 1402 c001 0a7f                         |0063: const v2, #float 183442549937820826409075302687263686656.000000 // #7f0a01c0
+2c1864: 6e20 7813 2b00                         |0066: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c186a: 0c02                                   |0069: move-result-object v2
+2c186c: 6e10 600d 0200                         |006a: invoke-virtual {v2}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1872: 0c02                                   |006d: move-result-object v2
+2c1874: 1f02 3603                              |006e: check-cast v2, Landroid/widget/LinearLayout$LayoutParams; // type@0336
+2c1878: 1505 9041                              |0070: const/high16 v5, #int 1099956224 // #4190
+2c187c: c805                                   |0072: mul-float/2addr v5, v0
+2c187e: 8755                                   |0073: float-to-int v5, v5
+2c1880: 5925 5802                              |0074: iput v5, v2, Landroid/widget/LinearLayout$LayoutParams;.width:I // field@0258
+2c1884: 5925 5302                              |0076: iput v5, v2, Landroid/widget/LinearLayout$LayoutParams;.height:I // field@0253
+2c1888: 1505 4041                              |0078: const/high16 v5, #int 1094713344 // #4140
+2c188c: c805                                   |007a: mul-float/2addr v5, v0
+2c188e: 8756                                   |007b: float-to-int v6, v5
+2c1890: 5926 5402                              |007c: iput v6, v2, Landroid/widget/LinearLayout$LayoutParams;.leftMargin:I // field@0254
+2c1894: 1402 0301 0a7f                         |007e: const v2, #float 183438716562405736243365176656770629632.000000 // #7f0a0103
+2c189a: 6e20 7813 2b00                         |0081: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c18a0: 0c02                                   |0084: move-result-object v2
+2c18a2: 6e10 600d 0200                         |0085: invoke-virtual {v2}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c18a8: 0c02                                   |0088: move-result-object v2
+2c18aa: 1f02 2e03                              |0089: check-cast v2, Landroid/widget/FrameLayout$LayoutParams; // type@032e
+2c18ae: 5923 4802                              |008b: iput v3, v2, Landroid/widget/FrameLayout$LayoutParams;.width:I // field@0248
+2c18b2: 5923 4402                              |008d: iput v3, v2, Landroid/widget/FrameLayout$LayoutParams;.height:I // field@0244
+2c18b6: 1503 2042                              |008f: const/high16 v3, #int 1109393408 // #4220
+2c18ba: c803                                   |0091: mul-float/2addr v3, v0
+2c18bc: 8733                                   |0092: float-to-int v3, v3
+2c18be: 5923 4702                              |0093: iput v3, v2, Landroid/widget/FrameLayout$LayoutParams;.topMargin:I // field@0247
+2c18c2: 5923 4202                              |0095: iput v3, v2, Landroid/widget/FrameLayout$LayoutParams;.bottomMargin:I // field@0242
+2c18c6: 1402 9901 0a7f                         |0097: const v2, #float 183441758923846283993928768744463532032.000000 // #7f0a0199
+2c18cc: 6e20 7813 2b00                         |009a: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c18d2: 0c03                                   |009d: move-result-object v3
+2c18d4: 6e10 600d 0300                         |009e: invoke-virtual {v3}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c18da: 0c03                                   |00a1: move-result-object v3
+2c18dc: 1f03 3603                              |00a2: check-cast v3, Landroid/widget/LinearLayout$LayoutParams; // type@0336
+2c18e0: 1507 d041                              |00a4: const/high16 v7, #int 1104150528 // #41d0
+2c18e4: c807                                   |00a6: mul-float/2addr v7, v0
+2c18e6: 8777                                   |00a7: float-to-int v7, v7
+2c18e8: 5937 5302                              |00a8: iput v7, v3, Landroid/widget/LinearLayout$LayoutParams;.height:I // field@0253
+2c18ec: 5936 5402                              |00aa: iput v6, v3, Landroid/widget/LinearLayout$LayoutParams;.leftMargin:I // field@0254
+2c18f0: 5936 5502                              |00ac: iput v6, v3, Landroid/widget/LinearLayout$LayoutParams;.rightMargin:I // field@0255
+2c18f4: 6e20 7813 2b00                         |00ae: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c18fa: 0c02                                   |00b1: move-result-object v2
+2c18fc: 1f02 4f03                              |00b2: check-cast v2, Landroid/widget/TextView; // type@034f
+2c1900: 1503 3041                              |00b4: const/high16 v3, #int 1093664768 // #4130
+2c1904: c803                                   |00b6: mul-float/2addr v3, v0
+2c1906: 1508 7043                              |00b7: const/high16 v8, #int 1131413504 // #4370
+2c190a: c883                                   |00b9: mul-float/2addr v3, v8
+2c190c: 7100 37f9 0000                         |00ba: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c1912: 0a09                                   |00bd: move-result v9
+2c1914: c993                                   |00be: div-float/2addr v3, v9
+2c1916: 6e20 4312 3200                         |00bf: invoke-virtual {v2, v3}, Landroid/widget/TextView;.setTextSize:(F)V // method@1243
+2c191c: 1402 7c00 0a7f                         |00c2: const v2, #float 183435978437109243267857943777847017472.000000 // #7f0a007c
+2c1922: 6e20 7813 2b00                         |00c5: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1928: 0c02                                   |00c8: move-result-object v2
+2c192a: 6e40 7b5c 1b02                         |00c9: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c1930: 1402 7f00 0a7f                         |00cc: const v2, #float 183436039284338054222869215619600875520.000000 // #7f0a007f
+2c1936: 6e20 7813 2b00                         |00cf: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c193c: 0c02                                   |00d2: move-result-object v2
+2c193e: 6e40 7b5c 1b02                         |00d3: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c1944: 1402 7e00 0a7f                         |00d6: const v2, #float 183436019001928450571198791672349589504.000000 // #7f0a007e
+2c194a: 6e20 7813 2b00                         |00d9: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1950: 0c02                                   |00dc: move-result-object v2
+2c1952: 6e40 7b5c 1b02                         |00dd: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c1958: 1402 7b00 0a7f                         |00e0: const v2, #float 183435958154699639616187519830595731456.000000 // #7f0a007b
+2c195e: 6e20 7813 2b00                         |00e3: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1964: 0c02                                   |00e6: move-result-object v2
+2c1966: 6e40 7b5c 1b02                         |00e7: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c196c: 1402 7a00 0a7f                         |00ea: const v2, #float 183435937872290035964517095883344445440.000000 // #7f0a007a
+2c1972: 6e20 7813 2b00                         |00ed: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1978: 0c02                                   |00f0: move-result-object v2
+2c197a: 6e40 7b5c 1b02                         |00f1: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c1980: 1402 7d00 0a7f                         |00f4: const v2, #float 183435998719518846919528367725098303488.000000 // #7f0a007d
+2c1986: 6e20 7813 2b00                         |00f7: invoke-virtual {v11, v2}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c198c: 0c02                                   |00fa: move-result-object v2
+2c198e: 6e40 7b5c 1b02                         |00fb: invoke-virtual {v11, v1, v2, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.F1:(ILandroid/view/View;F)V // method@5c7b
+2c1994: 1401 5702 0a7f                         |00fe: const v1, #float 183445612581670977811309318722207875072.000000 // #7f0a0257
+2c199a: 6e20 7813 1b00                         |0101: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c19a0: 0c01                                   |0104: move-result-object v1
+2c19a2: 1302 1c00                              |0105: const/16 v2, #int 28 // #1c
+2c19a6: 6e40 7d5c 2b01                         |0107: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c19ac: 1401 5a02 0a7f                         |010a: const v1, #float 183445673428899788766320590563961733120.000000 // #7f0a025a
+2c19b2: 6e20 7813 1b00                         |010d: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c19b8: 0c01                                   |0110: move-result-object v1
+2c19ba: 6e40 7d5c 2b01                         |0111: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c19c0: 1401 5902 0a7f                         |0114: const v1, #float 183445653146490185114650166616710447104.000000 // #7f0a0259
+2c19c6: 6e20 7813 1b00                         |0117: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c19cc: 0c01                                   |011a: move-result-object v1
+2c19ce: 6e40 7d5c 2b01                         |011b: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c19d4: 1401 5602 0a7f                         |011e: const v1, #float 183445592299261374159638894774956589056.000000 // #7f0a0256
+2c19da: 6e20 7813 1b00                         |0121: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c19e0: 0c01                                   |0124: move-result-object v1
+2c19e2: 6e40 7d5c 2b01                         |0125: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c19e8: 1401 5502 0a7f                         |0128: const v1, #float 183445572016851770507968470827705303040.000000 // #7f0a0255
+2c19ee: 6e20 7813 1b00                         |012b: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c19f4: 0c01                                   |012e: move-result-object v1
+2c19f6: 6e40 7d5c 2b01                         |012f: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c19fc: 1401 5802 0a7f                         |0132: const v1, #float 183445632864080581462979742669459161088.000000 // #7f0a0258
+2c1a02: 6e20 7813 1b00                         |0135: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1a08: 0c01                                   |0138: move-result-object v1
+2c1a0a: 6e40 7d5c 2b01                         |0139: invoke-virtual {v11, v2, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.G1:(ILandroid/view/View;F)V // method@5c7d
+2c1a10: 1401 6900 0a7f                         |013c: const v1, #float 183435593071326773886119888780072583168.000000 // #7f0a0069
+2c1a16: 6e20 7813 1b00                         |013f: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1a1c: 0c01                                   |0142: move-result-object v1
+2c1a1e: 1f01 3703                              |0143: check-cast v1, Landroid/widget/LinearLayout; // type@0337
+2c1a22: 6e10 600d 0100                         |0145: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1a28: 0c02                                   |0148: move-result-object v2
+2c1a2a: 1f02 2e03                              |0149: check-cast v2, Landroid/widget/FrameLayout$LayoutParams; // type@032e
+2c1a2e: 1503 a041                              |014b: const/high16 v3, #int 1101004800 // #41a0
+2c1a32: c803                                   |014d: mul-float/2addr v3, v0
+2c1a34: 8733                                   |014e: float-to-int v3, v3
+2c1a36: 5923 4202                              |014f: iput v3, v2, Landroid/widget/FrameLayout$LayoutParams;.bottomMargin:I // field@0242
+2c1a3a: 1509 9642                              |0151: const/high16 v9, #int 1117126656 // #4296
+2c1a3e: c809                                   |0153: mul-float/2addr v9, v0
+2c1a40: 8799                                   |0154: float-to-int v9, v9
+2c1a42: 5929 4502                              |0155: iput v9, v2, Landroid/widget/FrameLayout$LayoutParams;.leftMargin:I // field@0245
+2c1a46: 5929 4602                              |0157: iput v9, v2, Landroid/widget/FrameLayout$LayoutParams;.rightMargin:I // field@0246
+2c1a4a: 1502 a042                              |0159: const/high16 v2, #int 1117782016 // #42a0
+2c1a4e: c802                                   |015b: mul-float/2addr v2, v0
+2c1a50: 8722                                   |015c: float-to-int v2, v2
+2c1a52: 6e54 3d0e 2124                         |015d: invoke-virtual {v1, v2, v4, v2, v4}, Landroid/view/View;.setPadding:(IIII)V // method@0e3d
+2c1a58: 1401 8400 0a7f                         |0160: const v1, #float 183436140696386072481221335355857305600.000000 // #7f0a0084
+2c1a5e: 6e20 7813 1b00                         |0163: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1a64: 0c01                                   |0166: move-result-object v1
+2c1a66: 1f01 4f03                              |0167: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1a6a: 6e30 795c 1b00                         |0169: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1a70: 1401 8700 0a7f                         |016c: const v1, #float 183436201543614883436232607197611163648.000000 // #7f0a0087
+2c1a76: 6e20 7813 1b00                         |016f: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1a7c: 0c01                                   |0172: move-result-object v1
+2c1a7e: 1f01 4f03                              |0173: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1a82: 6e30 795c 1b00                         |0175: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1a88: 1401 8600 0a7f                         |0178: const v1, #float 183436181261205279784562183250359877632.000000 // #7f0a0086
+2c1a8e: 6e20 7813 1b00                         |017b: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1a94: 0c01                                   |017e: move-result-object v1
+2c1a96: 1f01 4f03                              |017f: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1a9a: 6e30 795c 1b00                         |0181: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1aa0: 1401 8300 0a7f                         |0184: const v1, #float 183436120413976468829550911408606019584.000000 // #7f0a0083
+2c1aa6: 6e20 7813 1b00                         |0187: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1aac: 0c01                                   |018a: move-result-object v1
+2c1aae: 1f01 4f03                              |018b: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1ab2: 6e30 795c 1b00                         |018d: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1ab8: 1401 8200 0a7f                         |0190: const v1, #float 183436100131566865177880487461354733568.000000 // #7f0a0082
+2c1abe: 6e20 7813 1b00                         |0193: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1ac4: 0c01                                   |0196: move-result-object v1
+2c1ac6: 1f01 4f03                              |0197: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1aca: 6e30 795c 1b00                         |0199: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1ad0: 1401 8500 0a7f                         |019c: const v1, #float 183436160978795676132891759303108591616.000000 // #7f0a0085
+2c1ad6: 6e20 7813 1b00                         |019f: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1adc: 0c01                                   |01a2: move-result-object v1
+2c1ade: 1f01 4f03                              |01a3: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1ae2: 6e30 795c 1b00                         |01a5: invoke-virtual {v11, v1, v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.E1:(Landroid/widget/TextView;F)V // method@5c79
+2c1ae8: 1401 5402 0a7f                         |01a8: const v1, #float 183445551734442166856298046880454017024.000000 // #7f0a0254
+2c1aee: 6e20 7813 1b00                         |01ab: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1af4: 0c01                                   |01ae: move-result-object v1
+2c1af6: 1f01 4f03                              |01af: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1afa: 7110 21f9 0b00                         |01b1: invoke-static {v11}, Lz5/g0;.B:(Landroid/content/Context;)Z // method@f921
+2c1b00: 0a02                                   |01b4: move-result v2
+2c1b02: 3802 0d00                              |01b5: if-eqz v2, 01c2 // +000d
+2c1b06: 1402 2a03 067f                         |01b7: const v2, #float 178132980186957684822153543351107846144.000000 // #7f06032a
+2c1b0c: 6e20 5d03 2b00                         |01ba: invoke-virtual {v11, v2}, Landroid/content/Context;.getColor:(I)I // method@035d
+2c1b12: 0a02                                   |01bd: move-result v2
+2c1b14: 6e20 3f12 2100                         |01be: invoke-virtual {v1, v2}, Landroid/widget/TextView;.setTextColor:(I)V // method@123f
+2c1b1a: 2811                                   |01c1: goto 01d2 // +0011
+2c1b1c: 7110 48f9 0b00                         |01c2: invoke-static {v11}, Lz5/g0;.x:(Landroid/content/Context;)Z // method@f948
+2c1b22: 0a02                                   |01c5: move-result v2
+2c1b24: 3802 0c00                              |01c6: if-eqz v2, 01d2 // +000c
+2c1b28: 1402 4903 067f                         |01c8: const v2, #float 178133608941655398023936685715897712640.000000 // #7f060349
+2c1b2e: 6e20 5d03 2b00                         |01cb: invoke-virtual {v11, v2}, Landroid/content/Context;.getColor:(I)I // method@035d
+2c1b34: 0a02                                   |01ce: move-result v2
+2c1b36: 6e20 3f12 2100                         |01cf: invoke-virtual {v1, v2}, Landroid/widget/TextView;.setTextColor:(I)V // method@123f
+2c1b3c: 7100 20f9 0000                         |01d2: invoke-static {}, Lz5/g0;.A:()Z // method@f920
+2c1b42: 0a02                                   |01d5: move-result v2
+2c1b44: 3802 0c00                              |01d6: if-eqz v2, 01e2 // +000c
+2c1b48: c885                                   |01d8: mul-float/2addr v5, v8
+2c1b4a: 7100 37f9 0000                         |01d9: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c1b50: 0a02                                   |01dc: move-result v2
+2c1b52: c925                                   |01dd: div-float/2addr v5, v2
+2c1b54: 6e20 4312 5100                         |01de: invoke-virtual {v1, v5}, Landroid/widget/TextView;.setTextSize:(F)V // method@1243
+2c1b5a: 280d                                   |01e1: goto 01ee // +000d
+2c1b5c: 1502 8041                              |01e2: const/high16 v2, #int 1098907648 // #4180
+2c1b60: c802                                   |01e4: mul-float/2addr v2, v0
+2c1b62: c882                                   |01e5: mul-float/2addr v2, v8
+2c1b64: 7100 37f9 0000                         |01e6: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c1b6a: 0a04                                   |01e9: move-result v4
+2c1b6c: c942                                   |01ea: div-float/2addr v2, v4
+2c1b6e: 6e20 4312 2100                         |01eb: invoke-virtual {v1, v2}, Landroid/widget/TextView;.setTextSize:(F)V // method@1243
+2c1b74: 1401 f400 0a7f                         |01ee: const v1, #float 183438412326261681468308817448001339392.000000 // #7f0a00f4
+2c1b7a: 6e20 7813 1b00                         |01f1: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1b80: 0c01                                   |01f4: move-result-object v1
+2c1b82: 1f01 c80e                              |01f5: check-cast v1, Lcom/bluestacks/launcher/widget/PagerIndicator; // type@0ec8
+2c1b86: 6e10 600d 0100                         |01f7: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1b8c: 0c01                                   |01fa: move-result-object v1
+2c1b8e: 1f01 5905                              |01fb: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1b92: 5913 0902                              |01fd: iput v3, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1b96: 1401 8b02 0a7f                         |01ff: const v1, #float 183446667266970367698171363979274747904.000000 // #7f0a028b
+2c1b9c: 6e20 7813 1b00                         |0202: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1ba2: 0c01                                   |0205: move-result-object v1
+2c1ba4: 1f01 5b05                              |0206: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout; // type@055b
+2c1ba8: 6e10 600d 0100                         |0208: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1bae: 0c01                                   |020b: move-result-object v1
+2c1bb0: 1f01 5905                              |020c: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1bb4: 8902                                   |020e: float-to-double v2, v0
+2c1bb6: 1804 0000 0000 0080 8640               |020f: const-wide v4, #double 720.000000 // #4086800000000000
+2c1bc0: cd24                                   |0214: mul-double/2addr v4, v2
+2c1bc2: 8a44                                   |0215: double-to-int v4, v4
+2c1bc4: 5914 0d02                              |0216: iput v4, v1, Landroid/view/ViewGroup$MarginLayoutParams;.width:I // field@020d
+2c1bc8: 1904 4e40                              |0218: const-wide/high16 v4, #long 4633641066610819072 // #404e
+2c1bcc: cd24                                   |021a: mul-double/2addr v4, v2
+2c1bce: 8a44                                   |021b: double-to-int v4, v4
+2c1bd0: 5914 0902                              |021c: iput v4, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1bd4: 1809 0000 0000 0060 5840               |021e: const-wide v9, #double 97.500000 // #4058600000000000
+2c1bde: cd29                                   |0223: mul-double/2addr v9, v2
+2c1be0: 8a95                                   |0224: double-to-int v5, v9
+2c1be2: 5915 0c02                              |0225: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.topMargin:I // field@020c
+2c1be6: 1401 8e02 0a7f                         |0227: const v1, #float 183446728114199178653182635821028605952.000000 // #7f0a028e
+2c1bec: 6e20 7813 1b00                         |022a: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1bf2: 0c01                                   |022d: move-result-object v1
+2c1bf4: 1f01 3503                              |022e: check-cast v1, Landroid/widget/ImageView; // type@0335
+2c1bf8: 6e10 600d 0100                         |0230: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1bfe: 0c01                                   |0233: move-result-object v1
+2c1c00: 1f01 5905                              |0234: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1c04: 1909 3840                              |0236: const-wide/high16 v9, #long 4627448617123184640 // #4038
+2c1c08: cd29                                   |0238: mul-double/2addr v9, v2
+2c1c0a: 8a95                                   |0239: double-to-int v5, v9
+2c1c0c: 5915 0d02                              |023a: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.width:I // field@020d
+2c1c10: 5915 0902                              |023c: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1c14: 5915 0a02                              |023e: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.leftMargin:I // field@020a
+2c1c18: 1401 8d02 0a7f                         |0240: const v1, #float 183446707831789575001512211873777319936.000000 // #7f0a028d
+2c1c1e: 6e20 7813 1b00                         |0243: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1c24: 0c01                                   |0246: move-result-object v1
+2c1c26: 1f01 3503                              |0247: check-cast v1, Landroid/widget/ImageView; // type@0335
+2c1c2a: 6e10 600d 0100                         |0249: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1c30: 0c01                                   |024c: move-result-object v1
+2c1c32: 1f01 5905                              |024d: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1c36: 5915 0d02                              |024f: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.width:I // field@020d
+2c1c3a: 5915 0902                              |0251: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1c3e: 5915 0b02                              |0253: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.rightMargin:I // field@020b
+2c1c42: 1401 8c02 0a7f                         |0255: const v1, #float 183446687549379971349841787926526033920.000000 // #7f0a028c
+2c1c48: 6e20 7813 1b00                         |0258: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1c4e: 0c01                                   |025b: move-result-object v1
+2c1c50: 1f01 2a03                              |025c: check-cast v1, Landroid/widget/EditText; // type@032a
+2c1c54: 1505 6041                              |025e: const/high16 v5, #int 1096810496 // #4160
+2c1c58: c805                                   |0260: mul-float/2addr v5, v0
+2c1c5a: c885                                   |0261: mul-float/2addr v5, v8
+2c1c5c: 7100 37f9 0000                         |0262: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c1c62: 0a09                                   |0265: move-result v9
+2c1c64: c995                                   |0266: div-float/2addr v5, v9
+2c1c66: 6e20 4312 5100                         |0267: invoke-virtual {v1, v5}, Landroid/widget/TextView;.setTextSize:(F)V // method@1243
+2c1c6c: 6e10 600d 0100                         |026a: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1c72: 0c01                                   |026d: move-result-object v1
+2c1c74: 1f01 5905                              |026e: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1c78: 1809 0000 0000 00b0 8340               |0270: const-wide v9, #double 630.000000 // #4083b00000000000
+2c1c82: cd29                                   |0275: mul-double/2addr v9, v2
+2c1c84: 8a95                                   |0276: double-to-int v5, v9
+2c1c86: 5915 0d02                              |0277: iput v5, v1, Landroid/view/ViewGroup$MarginLayoutParams;.width:I // field@020d
+2c1c8a: 5914 0902                              |0279: iput v4, v1, Landroid/view/ViewGroup$MarginLayoutParams;.height:I // field@0209
+2c1c8e: 1904 2e40                              |027b: const-wide/high16 v4, #long 4624633867356078080 // #402e
+2c1c92: cd42                                   |027d: mul-double/2addr v2, v4
+2c1c94: 8a22                                   |027e: double-to-int v2, v2
+2c1c96: 5912 0a02                              |027f: iput v2, v1, Landroid/view/ViewGroup$MarginLayoutParams;.leftMargin:I // field@020a
+2c1c9a: 5912 0b02                              |0281: iput v2, v1, Landroid/view/ViewGroup$MarginLayoutParams;.rightMargin:I // field@020b
+2c1c9e: 1401 ac01 0a7f                         |0283: const v1, #float 183442144289628753375666823742237966336.000000 // #7f0a01ac
+2c1ca4: 6e20 7813 1b00                         |0286: invoke-virtual {v11, v1}, Landroidx/appcompat/app/AppCompatActivity;.findViewById:(I)Landroid/view/View; // method@1378
+2c1caa: 0c01                                   |0289: move-result-object v1
+2c1cac: 1f01 4f03                              |028a: check-cast v1, Landroid/widget/TextView; // type@034f
+2c1cb0: 1502 8841                              |028c: const/high16 v2, #int 1099431936 // #4188
+2c1cb4: c802                                   |028e: mul-float/2addr v2, v0
+2c1cb6: c882                                   |028f: mul-float/2addr v2, v8
+2c1cb8: 7100 37f9 0000                         |0290: invoke-static {}, Lz5/g0;.g:()F // method@f937
+2c1cbe: 0a03                                   |0293: move-result v3
+2c1cc0: c932                                   |0294: div-float/2addr v2, v3
+2c1cc2: 6e20 4312 2100                         |0295: invoke-virtual {v1, v2}, Landroid/widget/TextView;.setTextSize:(F)V // method@1243
+2c1cc8: 6e10 600d 0100                         |0298: invoke-virtual {v1}, Landroid/view/View;.getLayoutParams:()Landroid/view/ViewGroup$LayoutParams; // method@0d60
+2c1cce: 0c01                                   |029b: move-result-object v1
+2c1cd0: 1f01 5905                              |029c: check-cast v1, Landroidx/constraintlayout/widget/ConstraintLayout$b; // type@0559
+2c1cd4: 5916 0a02                              |029e: iput v6, v1, Landroid/view/ViewGroup$MarginLayoutParams;.leftMargin:I // field@020a
+2c1cd8: 5917 0b02                              |02a0: iput v7, v1, Landroid/view/ViewGroup$MarginLayoutParams;.rightMargin:I // field@020b
+2c1cdc: 1202                                   |02a2: const/4 v2, #int 0 // #0
+2c1cde: c820                                   |02a3: mul-float/2addr v0, v2
+2c1ce0: 8700                                   |02a4: float-to-int v0, v0
+2c1ce2: 5910 0c02                              |02a5: iput v0, v1, Landroid/view/ViewGroup$MarginLayoutParams;.topMargin:I // field@020c
+2c1ce6: 0e00                                   |02a7: return-void
+=== 56a55c:                                        |[56a55c] z5.g0.r:(Landroid/content/Context;)Ljava/lang/String; ===
+56a56c: 1a00 f36a                              |0000: const-string v0, "bst.oem" // string@6af3
+56a570: 1a01 0000                              |0002: const-string v1, "" // string@0000
+56a574: 7130 02b2 0201                         |0004: invoke-static {v2, v0, v1}, Ld6/b;.b:(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; // method@b202
+56a57a: 0c02                                   |0007: move-result-object v2
+56a57c: 1102                                   |0008: return-object v2

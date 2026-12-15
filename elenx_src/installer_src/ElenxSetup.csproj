@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\elenx_assets\ProductLogo.ico</ApplicationIcon>
+    <AssemblyName>Elenx_5.22.125.1001_P64_Offline_Installer</AssemblyName>
+    <Version>5.22.125.1001</Version>
+    <Product>Elenx App Player Installer</Product>
+    <Company>Elenx</Company>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="C:\Program Files\BlueStacks_nxt\7zr.exe" LogicalName="7zr.exe" />
+    <EmbeddedResource Include="..\elenx_assets\ProductLogo.png" LogicalName="ProductLogo.png" />
+  </ItemGroup>
+</Project>

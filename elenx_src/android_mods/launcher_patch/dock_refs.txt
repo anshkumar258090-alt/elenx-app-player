@@ -1,0 +1,30 @@
+REF  || 2bf3a2: 1a02 d76f                              |000d: const-string v2, "dock_data" // string@6fd7
+REF  || 43dc14: 1a09 8f6c                              |0012: const-string v9, "com.bluestacks.bsxlauncher" // string@6c8f
+REF  || 5667fe: 1a16 8f6c                              |003b: const-string v22, "com.bluestacks.bsxlauncher" // string@6c8f
+REF  || 566876: 1a00 8f6c                              |0077: const-string v0, "com.bluestacks.bsxlauncher" // string@6c8f
+REF  || 56698c: 1a09 8f6c                              |0012: const-string v9, "com.bluestacks.bsxlauncher" // string@6c8f
+REF  || 566ff8: 1a02 ad7a                              |0002: const-string v2, "home.db" // string@7aad
+REF  || 2bd89e: 1a09 db07                              |0025: const-string v9, "/data/local/tmp/home.db-wal" // string@07db
+REF  || 2bd8a2: 1a01 d907                              |0027: const-string v1, "/data/local/tmp/home.db-journal" // string@07d9
+REF  || 2bd8a6: 1a02 d707                              |0029: const-string v2, "/data/local/tmp/home.db" // string@07d7
+REF  || 2bd8aa: 1a04 da07                              |002b: const-string v4, "/data/local/tmp/home.db-shm" // string@07da
+REF  || 2bd8d8: 1a02 d807                              |0042: const-string v2, "/data/local/tmp/home.db file exists" // string@07d8
+REF  || 2beed0: 1400 0301 0a7f                         |0010: const v0, #float 1.83439e+38 // #7f0a0103
+REF  || 2beeec: 1401 0201 0a7f                         |001e: const v1, #float 1.83439e+38 // #7f0a0102
+REF  || 2bf0e4: 1405 0301 0a7f                         |00e6: const v5, #float 1.83439e+38 // #7f0a0103
+REF  || 2bf100: 1400 0201 0a7f                         |00f4: const v0, #float 1.83439e+38 // #7f0a0102
+REF  || 2c1234: 7010 895c 0000                         |0000: invoke-direct {v0}, Lcom/bluestacks/launcher/activity/HomeActivity;.M0:()V // method@5c89
+REF  || 2c124c: 7020 995c 1000                         |0000: invoke-direct {v0, v1}, Lcom/bluestacks/launcher/activity/HomeActivity;.S0:(Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5c99
+REF  || 2c127c: 7020 755c 1000                         |0000: invoke-direct {v0, v1}, Lcom/bluestacks/launcher/activity/HomeActivity;.C1:(Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5c75
+REF  || 2c1692: 1405 0301 0a7f                         |0041: const v5, #float 1.83439e+38 // #7f0a0103
+REF  || 2c1698: 1406 6900 0a7f                         |0044: const v6, #float 1.83436e+38 // #7f0a0069
+REF  || 2c17a0: 1401 0201 0a7f                         |0004: const v1, #float 1.83439e+38 // #7f0a0102
+REF  || 2c17d8: 1401 4d03 0a7f                         |0020: const v1, #float 1.83451e+38 // #7f0a034d
+REF  || 2c1894: 1402 0301 0a7f                         |007e: const v2, #float 1.83439e+38 // #7f0a0103
+REF  || 2c1a10: 1401 6900 0a7f                         |013c: const v1, #float 1.83436e+38 // #7f0a0069
+REF  || 2c1ae8: 1401 5402 0a7f                         |01a8: const v1, #float 1.83446e+38 // #7f0a0254
+REF  || 2c3606: 1404 0201 0a7f                         |00b5: const v4, #float 1.83439e+38 // #7f0a0102
+REF  || 2c378a: 1a0a d76f                              |0177: const-string v10, "dock_data" // string@6fd7
+REF  || 2c37c8: 7020 755c a900                         |0196: invoke-direct {v9, v10}, Lcom/bluestacks/launcher/activity/HomeActivity;.C1:(Lcom/bluestacks/launcher/model/PromotionApps;)V // method@5c75
+REF  || 2c37d8: 7010 e25c 0900                         |019e: invoke-direct {v9}, Lcom/bluestacks/launcher/activity/HomeActivity;.z0:()V // method@5ce2
+REF  || 2c3c3e: 1a01 8f6c                              |003f: const-string v1, "com.bluestacks.bsxlauncher" // string@6c8f

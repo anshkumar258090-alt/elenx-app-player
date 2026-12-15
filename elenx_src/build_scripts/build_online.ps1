@@ -1,0 +1,30 @@
+$ErrorActionPreference = 'Stop'
+$root = 'c:\Users\MAXXXX\Downloads\Clone bluestck'
+$srcDir = Join-Path $root 'elenx_src\online_installer_src'
+$assetsDir = Join-Path $root 'elenx_src\elenx_assets'
+$outExe = Join-Path $root 'Elenx_5.22.125.1001_P64_Online_Installer.exe'
+$csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+
+if (!(Test-Path $csc)) { throw "Missing .NET 4.x csc.exe at $csc" }
+
+$argsList = @(
+    '/nologo',
+    '/codepage:65001',
+    '/target:winexe',
+    '/platform:x64',
+    '/optimize+',
+    "/out:$outExe",
+    "/win32icon:$(Join-Path $assetsDir 'ProductLogo.ico')",
+    "/win32manifest:$(Join-Path $srcDir 'app.manifest')",
+    "/resource:$(Join-Path $assetsDir 'ProductLogo.png'),ProductLogo.png",
+    '/reference:System.dll',
+    '/reference:System.Core.dll',
+    '/reference:System.Drawing.dll',
+    '/reference:System.Net.Http.dll',
+    '/reference:System.Windows.Forms.dll',
+    (Join-Path $srcDir 'Program.cs')
+)
+
+& $csc @argsList
+if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
+Get-Item $outExe | Select-Object Name, Length, @{n='KB';e={[math]::Round($_.Length/1KB, 2)}}

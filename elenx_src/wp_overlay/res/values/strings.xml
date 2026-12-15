@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_wallpaper_component">com.elenx.wallpaper/.ElenxWallpaperService</string>
+</resources>

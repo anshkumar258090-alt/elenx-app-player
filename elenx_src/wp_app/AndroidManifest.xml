@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.elenx.wallpaper"
+    android:versionCode="1"
+    android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28" />
+    <uses-feature android:name="android.software.live_wallpaper" android:required="true" />
+    <application
+        android:label="Elenx Live Wallpaper"
+        android:icon="@drawable/ic_elenx_wp"
+        android:allowBackup="false">
+        <service
+            android:name=".ElenxWallpaperService"
+            android:label="Elenx Wave"
+            android:permission="android.permission.BIND_WALLPAPER"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/elenx_wallpaper" />
+        </service>
+    </application>
+</manifest>

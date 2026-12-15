@@ -1,0 +1,12 @@
+﻿# Elenx App Player (5.22.125.1001 P64)
+
+Custom White-Grey Soft UI + Animated Wallpaper edition with high-FPS optimizations.
+
+## Downloads
+Check the [Releases](https://github.com/anshkumar258090-alt/elenx-app-player/releases) page:
+- **Online Installer** (`Elenx_5.22.125.1001_P64_Online_Installer.exe`): Lightweight web installer that downloads and auto-installs the offline package directly onto your PC.
+- **Offline Installer** (`Elenx_5.22.125.1001_P64_Offline_Installer.exe`): Standalone all-in-one installer package (~974 MB).
+
+## Links
+- Website: https://elenx.in/
+- Support: Supportelenx@gmail.com
