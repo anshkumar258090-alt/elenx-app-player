@@ -1,11 +1,14 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -23,7 +26,9 @@ namespace ElenxOnlineInstaller
             "7c3af0168f7b4fe569c0485ccee6c6d69d55a5a6a4a763c941cd30e249697a18";
         public const long ExpectedSize = 1021279822L;
         public const string OfflineExeName = "Elenx_5.22.125.1001_P64_Offline_Installer.exe";
-        public const string VersionText = "5.22.125.1001 P64";
+        public const string DiscordUrl = "https://discord.gg/673eRx5SXs";
+        public const string WebsiteUrl = "https://elenx.in/";
+        public const string YouTubeUrl = "https://youtube.com/@elenxbr7?si=ya2bBoquj0mw8u-6";
     }
 
     internal static class Program
@@ -41,257 +46,315 @@ namespace ElenxOnlineInstaller
         }
     }
 
-    internal class OnlineInstallerForm : Form
+    internal static class DrawUtil
     {
-        private readonly TextBox txtInstallDir;
-        private readonly TextBox txtDataDir;
-        private readonly Button btnBrowseInstall;
-        private readonly Button btnBrowseData;
-        private readonly CheckBox chkShortcut;
-        private readonly CheckBox chkLaunch;
-        private readonly Label lblNotice;
-        private readonly Label lblStatus;
-        private readonly Label lblPercent;
-        private readonly ProgressBar progressBar;
-        private readonly Button btnInstall;
-
-        private CancellationTokenSource cts;
-        private bool busy;
-
-        public OnlineInstallerForm()
+        public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
         {
-            Text = "Elenx App Player - Online Installer";
-            ClientSize = new Size(600, 440);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(196, 203, 213);
-            Font = new Font("Segoe UI", 9.5f);
-
-            using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProductLogo.png"))
+            var path = new GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0)
             {
-                if (icoStream != null)
-                {
-                    using (var bmp = new Bitmap(icoStream))
-                    {
-                        Icon = Icon.FromHandle(bmp.GetHicon());
-                    }
-                }
+                path.AddRectangle(bounds);
+                return path;
             }
+            if (d > bounds.Width) d = bounds.Width;
+            if (d > bounds.Height) d = bounds.Height;
+            var arc = new Rectangle(bounds.Location, new Size(d, d));
+            path.AddArc(arc, 180, 90);
+            arc.X = bounds.Right - d;
+            path.AddArc(arc, 270, 90);
+            arc.Y = bounds.Bottom - d;
+            path.AddArc(arc, 0, 90);
+            arc.X = bounds.Left;
+            path.AddArc(arc, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
 
-            var header = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 96,
-                BackColor = Color.FromArgb(210, 216, 224),
-                Padding = new Padding(24, 18, 24, 16)
-            };
-            header.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(Color.FromArgb(176, 184, 196), 1))
-                {
-                    e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
-                }
-            };
+    internal enum LinkKind
+    {
+        Discord,
+        Website,
+        YouTube
+    }
 
-            Image logoImg = null;
-            using (Stream ls = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProductLogo.png"))
-            {
-                if (ls != null) logoImg = Image.FromStream(ls);
-            }
+    internal sealed class LinkTileButton : Control
+    {
+        private bool hovered;
+        private bool pressed;
+        public LinkKind Kind { get; set; }
+        public Color AccentColor { get; set; }
+        public string SubText { get; set; }
 
-            var picLogo = new PictureBox
-            {
-                Size = new Size(56, 56),
-                Location = new Point(24, 20),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                Image = logoImg
-            };
-            var lblTitle = new Label
-            {
-                Text = "Elenx App Player",
-                Font = new Font("Segoe UI", 17f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(15, 23, 42),
-                Location = new Point(92, 18),
-                AutoSize = true
-            };
-            var lblSub = new Label
-            {
-                Text = "Version 5.22.125.1001 P64  •  Soft Grey + Animated Wallpaper  •  Online Setup",
-                Font = new Font("Segoe UI", 9.2f),
-                ForeColor = Color.FromArgb(100, 116, 139),
-                Location = new Point(94, 52),
-                AutoSize = true
-            };
-            header.Controls.AddRange(new Control[] { picLogo, lblTitle, lblSub });
-            Controls.Add(header);
-
-            var card = new Panel
-            {
-                Location = new Point(24, 114),
-                Size = new Size(552, 240),
-                BackColor = Color.FromArgb(212, 218, 226)
-            };
-            card.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(Color.FromArgb(176, 184, 196), 1))
-                {
-                    e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
-                }
-            };
-
-            var lblInst = new Label
-            {
-                Text = "Install Folder",
-                Location = new Point(20, 18),
-                AutoSize = true,
-                ForeColor = Color.FromArgb(30, 41, 59),
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold)
-            };
-            txtInstallDir = new TextBox
-            {
-                Text = @"C:\Program Files\Elenx",
-                Location = new Point(20, 40),
-                Width = 426,
-                BackColor = Color.FromArgb(226, 231, 238),
-                ForeColor = Color.FromArgb(15, 23, 42)
-            };
-            btnBrowseInstall = new Button
-            {
-                Text = "Browse...",
-                Location = new Point(454, 38),
-                Size = new Size(78, 27),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(186, 193, 204),
-                ForeColor = Color.FromArgb(15, 23, 42)
-            };
-            btnBrowseInstall.FlatAppearance.BorderColor = Color.FromArgb(155, 165, 180);
-            btnBrowseInstall.Click += (s, e) => BrowseFolder(txtInstallDir);
-
-            var lblData = new Label
-            {
-                Text = "Engine Data Folder (Pie64)",
-                Location = new Point(20, 78),
-                AutoSize = true,
-                ForeColor = Color.FromArgb(30, 41, 59),
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold)
-            };
-            txtDataDir = new TextBox
-            {
-                Text = @"C:\ProgramData\Elenx",
-                Location = new Point(20, 100),
-                Width = 426,
-                BackColor = Color.FromArgb(226, 231, 238),
-                ForeColor = Color.FromArgb(15, 23, 42)
-            };
-            btnBrowseData = new Button
-            {
-                Text = "Browse...",
-                Location = new Point(454, 98),
-                Size = new Size(78, 27),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(186, 193, 204),
-                ForeColor = Color.FromArgb(15, 23, 42)
-            };
-            btnBrowseData.FlatAppearance.BorderColor = Color.FromArgb(155, 165, 180);
-            btnBrowseData.Click += (s, e) => BrowseFolder(txtDataDir);
-
-            chkShortcut = new CheckBox
-            {
-                Text = "Create Desktop && Start Menu shortcuts",
-                Checked = true,
-                Location = new Point(20, 140),
-                AutoSize = true,
-                ForeColor = Color.FromArgb(51, 65, 85)
-            };
-            chkLaunch = new CheckBox
-            {
-                Text = "Launch Elenx after installation finishes",
-                Checked = true,
-                Location = new Point(20, 166),
-                AutoSize = true,
-                ForeColor = Color.FromArgb(51, 65, 85)
-            };
-
-            bool hasExisting = false;
-            try
-            {
-                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\BlueStacks_nxt"))
-                    hasExisting = k != null;
-            }
-            catch { }
-
-            lblNotice = new Label
-            {
-                Text = hasExisting
-                    ? "Note: Existing BlueStacks_nxt detected. Downloads ~974 MB from GitHub and switches active engine to Elenx."
-                    : "Downloads ~974 MB Elenx P64 package from GitHub and automatically installs on this PC (requires ~4.5 GB free space).",
-                Location = new Point(20, 195),
-                Size = new Size(512, 36),
-                ForeColor = hasExisting ? Color.FromArgb(146, 64, 14) : Color.FromArgb(100, 116, 139),
-                Font = new Font("Segoe UI", 8.5f)
-            };
-
-            card.Controls.AddRange(new Control[]
-            {
-                lblInst, txtInstallDir, btnBrowseInstall,
-                lblData, txtDataDir, btnBrowseData,
-                chkShortcut, chkLaunch, lblNotice
-            });
-            Controls.Add(card);
-
-            lblStatus = new Label
-            {
-                Text = "Click Install to download & install Elenx 5.22.125.1001 P64.",
-                Location = new Point(24, 366),
-                Size = new Size(460, 20),
-                ForeColor = Color.FromArgb(51, 65, 85)
-            };
-            lblPercent = new Label
-            {
-                Text = "",
-                Location = new Point(496, 366),
-                Size = new Size(80, 20),
-                TextAlign = ContentAlignment.TopRight,
-                ForeColor = Color.FromArgb(71, 85, 105),
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold)
-            };
-
-            progressBar = new ProgressBar
-            {
-                Location = new Point(24, 390),
-                Size = new Size(406, 32),
-                Minimum = 0,
-                Maximum = 100,
-                Style = ProgressBarStyle.Continuous
-            };
-
-            btnInstall = new Button
-            {
-                Text = "Install Now",
-                Location = new Point(442, 390),
-                Size = new Size(134, 32),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(51, 65, 85),
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand
-            };
-            btnInstall.FlatAppearance.BorderSize = 0;
-            btnInstall.Click += async (s, e) => await OnInstallClickAsync();
-
-            Controls.AddRange(new Control[] { lblStatus, lblPercent, progressBar, btnInstall });
-
-            FormClosing += (s, e) =>
-            {
-                if (busy && cts != null && !cts.IsCancellationRequested)
-                {
-                    cts.Cancel();
-                }
-            };
+        public LinkTileButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            Cursor = Cursors.Hand;
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            ForeColor = Color.FromArgb(15, 23, 42);
+            BackColor = Color.Transparent;
         }
 
-        private void BrowseFolder(TextBox tb)
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill = pressed ? Color.FromArgb(201, 209, 220)
+                       : hovered ? Color.FromArgb(236, 240, 246)
+                       : Color.FromArgb(224, 230, 238);
+            Color border = hovered ? AccentColor : Color.FromArgb(175, 185, 199);
+
+            using (var path = DrawUtil.RoundedRect(r, 10))
+            using (var bgBrush = new SolidBrush(fill))
+            using (var borderPen = new Pen(border, hovered ? 1.5f : 1f))
+            {
+                g.FillPath(bgBrush, path);
+                g.DrawPath(borderPen, path);
+            }
+
+            // Left colored accent pill
+            var badgeRect = new Rectangle(11, (Height - 28) / 2, 28, 28);
+            using (var bPath = DrawUtil.RoundedRect(badgeRect, 8))
+            using (var bBrush = new SolidBrush(AccentColor))
+            {
+                g.FillPath(bBrush, bPath);
+            }
+
+            DrawIconGlyph(g, badgeRect);
+
+            var titleRect = new Rectangle(47, 7, Width - 55, 20);
+            var subRect = new Rectangle(47, 25, Width - 55, 15);
+            using (var tBrush = new SolidBrush(Color.FromArgb(15, 23, 42)))
+            using (var sBrush = new SolidBrush(Color.FromArgb(100, 116, 139)))
+            using (var subFont = new Font("Segoe UI", 7.8f, FontStyle.Regular))
+            using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            {
+                g.DrawString(Text, Font, tBrush, titleRect, sf);
+                if (!string.IsNullOrEmpty(SubText))
+                    g.DrawString(SubText, subFont, sBrush, subRect, sf);
+            }
+        }
+
+        private void DrawIconGlyph(Graphics g, Rectangle b)
+        {
+            float cx = b.X + b.Width / 2f;
+            float cy = b.Y + b.Height / 2f;
+            if (Kind == LinkKind.YouTube)
+            {
+                // Play triangle
+                var pts = new PointF[]
+                {
+                    new PointF(cx - 4f, cy - 5.5f),
+                    new PointF(cx - 4f, cy + 5.5f),
+                    new PointF(cx + 6f, cy)
+                };
+                using (var br = new SolidBrush(Color.White))
+                    g.FillPolygon(br, pts);
+            }
+            else if (Kind == LinkKind.Website)
+            {
+                // Minimal globe
+                using (var p = new Pen(Color.White, 1.5f))
+                {
+                    g.DrawEllipse(p, cx - 7, cy - 7, 14, 14);
+                    g.DrawEllipse(p, cx - 3.5f, cy - 7, 7, 14);
+                    g.DrawLine(p, cx - 7, cy, cx + 7, cy);
+                }
+            }
+            else
+            {
+                // Discord stylized controller/head glyph
+                var head = new RectangleF(cx - 7.5f, cy - 5f, 15f, 10.5f);
+                using (var p = DrawUtil.RoundedRect(Rectangle.Round(head), 4))
+                using (var br = new SolidBrush(Color.White))
+                {
+                    g.FillPath(br, p);
+                }
+                using (var eye = new SolidBrush(AccentColor))
+                {
+                    g.FillEllipse(eye, cx - 4.2f, cy - 1.5f, 2.8f, 2.8f);
+                    g.FillEllipse(eye, cx + 1.4f, cy - 1.5f, 2.8f, 2.8f);
+                }
+            }
+        }
+    }
+
+    internal sealed class RoundedActionButton : Control
+    {
+        private bool hovered;
+        private bool pressed;
+        public Color NormalBg { get; set; }
+        public Color HoverBg { get; set; }
+        public Color BorderColor { get; set; }
+        public int CornerRadius { get; set; }
+
+        public RoundedActionButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            Cursor = Cursors.Hand;
+            NormalBg = Color.FromArgb(30, 41, 59);
+            HoverBg = Color.FromArgb(15, 23, 42);
+            BorderColor = Color.Transparent;
+            CornerRadius = 9;
+            ForeColor = Color.White;
+            Font = new Font("Segoe UI", 9.8f, FontStyle.Bold);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color c1 = !Enabled ? Color.FromArgb(148, 163, 184) : (pressed ? HoverBg : (hovered ? HoverBg : NormalBg));
+            Color c2 = !Enabled ? Color.FromArgb(148, 163, 184) : ControlPaint.Dark(c1, 0.08f);
+
+            using (var path = DrawUtil.RoundedRect(r, CornerRadius))
+            using (var brush = new LinearGradientBrush(r, c1, c2, 90f))
+            {
+                g.FillPath(brush, path);
+                if (BorderColor.A > 0)
+                {
+                    using (var pen = new Pen(BorderColor, 1f))
+                        g.DrawPath(pen, path);
+                }
+            }
+
+            using (var tb = new SolidBrush(Enabled ? ForeColor : Color.FromArgb(241, 245, 249)))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.DrawString(Text, Font, tb, new RectangleF(0, 0, Width, Height), sf);
+            }
+        }
+    }
+
+    internal sealed class SleekProgressBar : Control
+    {
+        private int val;
+        public int Value
+        {
+            get { return val; }
+            set
+            {
+                int clamped = value < 0 ? 0 : (value > 100 ? 100 : value);
+                if (clamped != val) { val = clamped; Invalidate(); }
+            }
+        }
+
+        public SleekProgressBar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            var trackRect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var trackPath = DrawUtil.RoundedRect(trackRect, 9))
+            using (var trackBrush = new SolidBrush(Color.FromArgb(218, 224, 232)))
+            using (var trackPen = new Pen(Color.FromArgb(174, 184, 198), 1f))
+            {
+                g.FillPath(trackBrush, trackPath);
+                g.DrawPath(trackPen, trackPath);
+            }
+
+            if (val > 0)
+            {
+                int fillW = (int)Math.Max(14, Math.Round((Width - 2) * (val / 100.0)));
+                if (fillW > Width - 2) fillW = Width - 2;
+                var fillRect = new Rectangle(1, 1, fillW, Height - 3);
+                using (var fillPath = DrawUtil.RoundedRect(fillRect, 8))
+                using (var fillBrush = new LinearGradientBrush(
+                    fillRect, Color.FromArgb(71, 85, 105), Color.FromArgb(30, 41, 59), 0f))
+                {
+                    g.FillPath(fillBrush, fillPath);
+                }
+            }
+        }
+    }
+
+    internal sealed class FolderSettingsDialog : Form
+    {
+        public string InstallDir { get; private set; }
+        public string DataDir { get; private set; }
+        private readonly TextBox txtInst;
+        private readonly TextBox txtData;
+
+        public FolderSettingsDialog(string currentInst, string currentData, Icon icon)
+        {
+            Text = "Customize Folders";
+            ClientSize = new Size(460, 200);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Color.FromArgb(208, 214, 224);
+            Font = new Font("Segoe UI", 9f);
+            if (icon != null) Icon = icon;
+
+            var lbl1 = new Label { Text = "Install Folder", Location = new Point(18, 16), AutoSize = true, Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), ForeColor = Color.FromArgb(30, 41, 59) };
+            txtInst = new TextBox { Text = currentInst, Location = new Point(18, 36), Width = 340, BackColor = Color.FromArgb(236, 240, 246), ForeColor = Color.FromArgb(15, 23, 42) };
+            var b1 = new Button { Text = "Browse...", Location = new Point(366, 35), Size = new Size(76, 25), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(186, 194, 206) };
+            b1.Click += (s, e) => Browse(txtInst);
+
+            var lbl2 = new Label { Text = "Engine Data Folder (Pie64)", Location = new Point(18, 72), AutoSize = true, Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), ForeColor = Color.FromArgb(30, 41, 59) };
+            txtData = new TextBox { Text = currentData, Location = new Point(18, 92), Width = 340, BackColor = Color.FromArgb(236, 240, 246), ForeColor = Color.FromArgb(15, 23, 42) };
+            var b2 = new Button { Text = "Browse...", Location = new Point(366, 91), Size = new Size(76, 25), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(186, 194, 206) };
+            b2.Click += (s, e) => Browse(txtData);
+
+            var btnReset = new Button { Text = "Reset Default", Location = new Point(18, 144), Size = new Size(105, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(186, 194, 206) };
+            btnReset.Click += (s, e) =>
+            {
+                txtInst.Text = @"C:\Program Files\Elenx";
+                txtData.Text = @"C:\ProgramData\Elenx";
+            };
+
+            var btnOk = new Button { Text = "Save", Location = new Point(268, 144), Size = new Size(84, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            btnOk.FlatAppearance.BorderSize = 0;
+            btnOk.Click += (s, e) =>
+            {
+                InstallDir = txtInst.Text.Trim().TrimEnd('\\');
+                DataDir = txtData.Text.Trim().TrimEnd('\\');
+                if (string.IsNullOrEmpty(InstallDir) || string.IsNullOrEmpty(DataDir))
+                {
+                    MessageBox.Show(this, "Both folder paths must be non-empty.", "Elenx", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+
+            var btnCancel = new Button { Text = "Cancel", Location = new Point(358, 144), Size = new Size(84, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(186, 194, 206) };
+            btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+
+            Controls.AddRange(new Control[] { lbl1, txtInst, b1, lbl2, txtData, b2, btnReset, btnOk, btnCancel });
+            InstallDir = currentInst;
+            DataDir = currentData;
+        }
+
+        private void Browse(TextBox tb)
         {
             using (var dlg = new FolderBrowserDialog { SelectedPath = tb.Text })
             {
@@ -299,15 +362,421 @@ namespace ElenxOnlineInstaller
                     tb.Text = dlg.SelectedPath;
             }
         }
+    }
+
+    internal sealed class OnlineInstallerForm : Form
+    {
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int HTCAPTION = 0x2;
+
+        private string installDir = @"C:\Program Files\Elenx";
+        private string dataDir = @"C:\ProgramData\Elenx";
+
+        private readonly CheckBox chkShortcut;
+        private readonly CheckBox chkLaunch;
+        private readonly Label lblStatus;
+        private readonly Label lblPercent;
+        private readonly Label lblFooterPath;
+        private readonly LinkLabel lnkChangePath;
+        private readonly SleekProgressBar progressBar;
+        private readonly RoundedActionButton btnInstall;
+        private readonly LinkTileButton btnDiscord;
+        private readonly LinkTileButton btnWebsite;
+        private readonly LinkTileButton btnYouTube;
+        private readonly Image logoImg;
+
+        private CancellationTokenSource cts;
+        private bool busy;
+
+        public OnlineInstallerForm()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            DoubleBuffered = true;
+
+            Text = "Elenx App Player - Online Installer";
+            ClientSize = new Size(660, 442);
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(204, 211, 221);
+            Font = new Font("Segoe UI", 9.5f);
+
+            using (Stream ls = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProductLogo.png"))
+            {
+                if (ls != null)
+                {
+                    logoImg = Image.FromStream(ls);
+                    using (var bmp = new Bitmap(logoImg))
+                    {
+                        Icon = Icon.FromHandle(bmp.GetHicon());
+                    }
+                }
+            }
+
+            // Custom window controls (Minimize & Close)
+            var btnMin = CreateChromeButton("—", new Point(588, 12), false);
+            btnMin.Click += (s, e) => WindowState = FormWindowState.Minimized;
+            var btnClose = CreateChromeButton("✕", new Point(620, 12), true);
+            btnClose.Click += (s, e) => Close();
+            Controls.Add(btnMin);
+            Controls.Add(btnClose);
+
+            // Links Card
+            var card = new Panel
+            {
+                Location = new Point(26, 178),
+                Size = new Size(608, 134),
+                BackColor = Color.Transparent
+            };
+            card.Paint += PaintCard;
+
+            var lblConnect = new Label
+            {
+                Text = "OFFICIAL LINKS & COMMUNITY",
+                Location = new Point(16, 12),
+                AutoSize = true,
+                ForeColor = Color.FromArgb(71, 85, 105),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                BackColor = Color.Transparent,
+                UseMnemonic = false
+            };
+
+            btnDiscord = new LinkTileButton
+            {
+                Text = "Discord",
+                SubText = "Join Community",
+                Kind = LinkKind.Discord,
+                AccentColor = Color.FromArgb(88, 101, 242),
+                Location = new Point(16, 36),
+                Size = new Size(184, 46)
+            };
+            btnDiscord.Click += (s, e) => OpenUrl(Config.DiscordUrl);
+
+            btnWebsite = new LinkTileButton
+            {
+                Text = "Website",
+                SubText = "elenx.in",
+                Kind = LinkKind.Website,
+                AccentColor = Color.FromArgb(14, 165, 233),
+                Location = new Point(212, 36),
+                Size = new Size(184, 46)
+            };
+            btnWebsite.Click += (s, e) => OpenUrl(Config.WebsiteUrl);
+
+            btnYouTube = new LinkTileButton
+            {
+                Text = "YouTube",
+                SubText = "@elenxbr7",
+                Kind = LinkKind.YouTube,
+                AccentColor = Color.FromArgb(220, 38, 38),
+                Location = new Point(408, 36),
+                Size = new Size(184, 46)
+            };
+            btnYouTube.Click += (s, e) => OpenUrl(Config.YouTubeUrl);
+
+            chkShortcut = new CheckBox
+            {
+                Text = "Create Desktop && Start Menu shortcuts",
+                Checked = true,
+                Location = new Point(18, 97),
+                AutoSize = true,
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = new Font("Segoe UI", 8.8f),
+                BackColor = Color.Transparent
+            };
+            chkLaunch = new CheckBox
+            {
+                Text = "Launch Elenx after installation",
+                Checked = true,
+                Location = new Point(312, 97),
+                AutoSize = true,
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = new Font("Segoe UI", 8.8f),
+                BackColor = Color.Transparent
+            };
+
+            card.Controls.AddRange(new Control[]
+            {
+                lblConnect, btnDiscord, btnWebsite, btnYouTube, chkShortcut, chkLaunch
+            });
+            Controls.Add(card);
+
+            // Progress + Primary CTA
+            lblStatus = new Label
+            {
+                Text = "Ready to download & install Elenx 5.22.125.1001 P64 (~974 MB)",
+                Location = new Point(26, 326),
+                Size = new Size(500, 20),
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+                BackColor = Color.Transparent,
+                UseMnemonic = false
+            };
+            lblPercent = new Label
+            {
+                Text = "",
+                Location = new Point(534, 326),
+                Size = new Size(100, 20),
+                TextAlign = ContentAlignment.TopRight,
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                BackColor = Color.Transparent,
+                UseMnemonic = false
+            };
+
+            progressBar = new SleekProgressBar
+            {
+                Location = new Point(26, 352),
+                Size = new Size(446, 38),
+                Value = 0
+            };
+
+            btnInstall = new RoundedActionButton
+            {
+                Text = "Install Now",
+                Location = new Point(484, 352),
+                Size = new Size(150, 38),
+                NormalBg = Color.FromArgb(30, 41, 59),
+                HoverBg = Color.FromArgb(15, 23, 42),
+                CornerRadius = 9
+            };
+            btnInstall.Click += async (s, e) => await OnInstallClickAsync();
+
+            Controls.AddRange(new Control[] { lblStatus, lblPercent, progressBar, btnInstall });
+
+            // Minimal subtle bottom path footer
+            lblFooterPath = new Label
+            {
+                Location = new Point(26, 405),
+                Size = new Size(496, 18),
+                ForeColor = Color.FromArgb(90, 103, 120),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Regular),
+                BackColor = Color.Transparent,
+                UseMnemonic = false
+            };
+            lnkChangePath = new LinkLabel
+            {
+                Text = "Change folders",
+                Location = new Point(530, 405),
+                Size = new Size(104, 18),
+                TextAlign = ContentAlignment.TopRight,
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Bold),
+                LinkColor = Color.FromArgb(51, 65, 85),
+                ActiveLinkColor = Color.FromArgb(15, 23, 42),
+                VisitedLinkColor = Color.FromArgb(51, 65, 85),
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                BackColor = Color.Transparent
+            };
+            lnkChangePath.LinkClicked += (s, e) => OpenFolderSettings();
+
+            Controls.Add(lblFooterPath);
+            Controls.Add(lnkChangePath);
+            RefreshFooterPath();
+
+            MouseDown += OnDragForm;
+            FormClosing += (s, e) =>
+            {
+                if (busy && cts != null && !cts.IsCancellationRequested)
+                    cts.Cancel();
+            };
+        }
+
+        private Control CreateChromeButton(string symbol, Point loc, bool isClose)
+        {
+            var btn = new Label
+            {
+                Text = symbol,
+                Location = loc,
+                Size = new Size(28, 24),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", isClose ? 9.5f : 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(51, 65, 85),
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand
+            };
+            btn.MouseEnter += (s, e) =>
+            {
+                btn.BackColor = isClose ? Color.FromArgb(220, 38, 38) : Color.FromArgb(182, 190, 204);
+                btn.ForeColor = isClose ? Color.White : Color.FromArgb(15, 23, 42);
+            };
+            btn.MouseLeave += (s, e) =>
+            {
+                btn.BackColor = Color.Transparent;
+                btn.ForeColor = Color.FromArgb(51, 65, 85);
+            };
+            return btn;
+        }
+
+        private void OnDragForm(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && e.Y < 176)
+            {
+                ReleaseCapture();
+                SendMessage(Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            // Main soft white-grey gradient background
+            var full = new Rectangle(0, 0, Width, Height);
+            using (var bg = new LinearGradientBrush(full, Color.FromArgb(223, 229, 237), Color.FromArgb(192, 200, 212), 115f))
+            {
+                g.FillRectangle(bg, full);
+            }
+
+            // Hero panel subtle layered waves inspired by Elenx animated wallpaper
+            var hero = new Rectangle(0, 0, Width, 162);
+            using (var hBrush = new LinearGradientBrush(hero, Color.FromArgb(238, 242, 247), Color.FromArgb(209, 216, 226), 135f))
+            {
+                g.FillRectangle(hBrush, hero);
+            }
+
+            g.SetClip(hero);
+            using (var wave1 = new GraphicsPath())
+            {
+                wave1.AddBezier(-20, 128, 170, 52, 420, 168, 690, 72);
+                wave1.AddLine(690, 170, -20, 170);
+                wave1.CloseFigure();
+                using (var wb1 = new SolidBrush(Color.FromArgb(42, 71, 85, 105)))
+                    g.FillPath(wb1, wave1);
+            }
+            using (var wave2 = new GraphicsPath())
+            {
+                wave2.AddBezier(-20, 96, 210, 154, 460, 48, 690, 118);
+                using (var wp = new Pen(Color.FromArgb(115, 255, 255, 255), 2f))
+                    g.DrawPath(wp, wave2);
+            }
+            // Subtle diagonal geometric lines matching Elenx background motif
+            using (var diagPen = new Pen(Color.FromArgb(24, 15, 23, 42), 1f))
+            {
+                for (int x = -60; x < Width + 120; x += 72)
+                {
+                    g.DrawLine(diagPen, x, 0, x + 55, 162);
+                }
+            }
+            g.ResetClip();
+
+            // Hero bottom divider
+            using (var div = new Pen(Color.FromArgb(174, 184, 198), 1f))
+                g.DrawLine(div, 0, 162, Width, 162);
+
+            // Elenx Logo tile + glow
+            var tileRect = new Rectangle(28, 32, 78, 78);
+            using (var tilePath = DrawUtil.RoundedRect(tileRect, 18))
+            using (var tileBg = new SolidBrush(Color.FromArgb(242, 245, 250)))
+            using (var tileBorder = new Pen(Color.FromArgb(180, 190, 204), 1.2f))
+            {
+                g.FillPath(tileBg, tilePath);
+                g.DrawPath(tileBorder, tilePath);
+            }
+            if (logoImg != null)
+                g.DrawImage(logoImg, new Rectangle(37, 41, 60, 60));
+
+            // Title & Badges
+            using (var titleFont = new Font("Segoe UI", 20f, FontStyle.Bold))
+            using (var subFont = new Font("Segoe UI", 9.6f, FontStyle.Regular))
+            using (var titleBrush = new SolidBrush(Color.FromArgb(15, 23, 42)))
+            using (var subBrush = new SolidBrush(Color.FromArgb(71, 85, 105)))
+            {
+                g.DrawString("ELENX APP PLAYER", titleFont, titleBrush, 122, 30);
+                g.DrawString("P64 Edition  •  White-Grey Soft UI  •  Animated Wallpaper", subFont, subBrush, 124, 67);
+            }
+
+            DrawPill(g, 124, 96, "v5.22.125.1001", Color.FromArgb(51, 65, 85), Color.White);
+            DrawPill(g, 232, 96, "Up to 400 FPS", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
+            DrawPill(g, 336, 96, "Offline Engine ~974 MB", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
+
+            // Outer 1px frame border
+            using (var framePen = new Pen(Color.FromArgb(148, 160, 176), 1f))
+                g.DrawRectangle(framePen, 0, 0, Width - 1, Height - 1);
+        }
+
+        private static void DrawPill(Graphics g, int x, int y, string text, Color bg, Color fg)
+        {
+            using (var f = new Font("Segoe UI", 8.0f, FontStyle.Bold))
+            {
+                SizeF sz = g.MeasureString(text, f);
+                var rect = new Rectangle(x, y, (int)Math.Ceiling(sz.Width) + 18, 22);
+                using (var p = DrawUtil.RoundedRect(rect, 11))
+                using (var b = new SolidBrush(bg))
+                using (var pen = new Pen(Color.FromArgb(165, 177, 192), 1f))
+                using (var tb = new SolidBrush(fg))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.FillPath(b, p);
+                    if (bg.R > 180) g.DrawPath(pen, p);
+                    g.DrawString(text, f, tb, rect, sf);
+                }
+            }
+        }
+
+        private static void PaintCard(object sender, PaintEventArgs e)
+        {
+            var pnl = (Panel)sender;
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, pnl.Width - 1, pnl.Height - 1);
+            using (var path = DrawUtil.RoundedRect(r, 12))
+            using (var br = new SolidBrush(Color.FromArgb(235, 214, 221, 230)))
+            using (var pen = new Pen(Color.FromArgb(174, 185, 200), 1f))
+            {
+                g.FillPath(br, path);
+                g.DrawPath(pen, path);
+            }
+        }
+
+        private void RefreshFooterPath()
+        {
+            string note = "";
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\BlueStacks_nxt"))
+                    if (k != null) note = "  (switches active engine)";
+            }
+            catch { }
+            lblFooterPath.Text = string.Format("Install: {0}  •  Data: {1}{2}", installDir, dataDir, note);
+        }
+
+        private void OpenFolderSettings()
+        {
+            if (busy) return;
+            using (var dlg = new FolderSettingsDialog(installDir, dataDir, Icon))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    installDir = dlg.InstallDir;
+                    dataDir = dlg.DataDir;
+                    RefreshFooterPath();
+                }
+            }
+        }
+
+        private static void OpenUrl(string url)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not open link:\n" + ex.Message, "Elenx", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
 
         private void SetInputsEnabled(bool enabled)
         {
-            txtInstallDir.Enabled = enabled;
-            txtDataDir.Enabled = enabled;
-            btnBrowseInstall.Enabled = enabled;
-            btnBrowseData.Enabled = enabled;
             chkShortcut.Enabled = enabled;
             chkLaunch.Enabled = enabled;
+            lnkChangePath.Enabled = enabled;
         }
 
         private void SetProgress(int pct, string msg)
@@ -335,12 +804,12 @@ namespace ElenxOnlineInstaller
             catch { return 0L; }
         }
 
-        private static string ChooseTempExePath(string dataDir)
+        private static string ChooseTempExePath(string targetDataDir)
         {
             string tempDir = Path.Combine(Path.GetTempPath(), "ElenxOnlineSetup");
-            string dataTempDir = Path.Combine(dataDir, "_DownloadTemp");
+            string dataTempDir = Path.Combine(targetDataDir, "_DownloadTemp");
             long tempFree = GetFreeBytes(Path.GetTempPath());
-            long dataFree = GetFreeBytes(dataDir);
+            long dataFree = GetFreeBytes(targetDataDir);
             string chosenDir = (dataFree > tempFree && tempFree < 1500L * 1024L * 1024L) ? dataTempDir : tempDir;
             Directory.CreateDirectory(chosenDir);
             return Path.Combine(chosenDir, Config.OfflineExeName);
@@ -353,18 +822,10 @@ namespace ElenxOnlineInstaller
                 if (cts != null && !cts.IsCancellationRequested)
                 {
                     btnInstall.Enabled = false;
+                    btnInstall.Invalidate();
                     cts.Cancel();
                     SetProgress(progressBar.Value, "Cancelling download...");
                 }
-                return;
-            }
-
-            string installDir = txtInstallDir.Text.Trim().TrimEnd('\\');
-            string dataDir = txtDataDir.Text.Trim().TrimEnd('\\');
-            if (string.IsNullOrEmpty(installDir) || string.IsNullOrEmpty(dataDir))
-            {
-                MessageBox.Show(this, "Please select valid Install and Engine Data folders.", "Elenx Online Installer",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -382,7 +843,9 @@ namespace ElenxOnlineInstaller
             busy = true;
             SetInputsEnabled(false);
             btnInstall.Text = "Cancel";
-            btnInstall.BackColor = Color.FromArgb(185, 28, 28);
+            btnInstall.NormalBg = Color.FromArgb(185, 28, 28);
+            btnInstall.HoverBg = Color.FromArgb(153, 27, 27);
+            btnInstall.Invalidate();
             cts = new CancellationTokenSource();
 
             string stageExe = ChooseTempExePath(dataDir);
@@ -411,7 +874,9 @@ namespace ElenxOnlineInstaller
 
                 btnInstall.Enabled = false;
                 btnInstall.Text = "Installing...";
-                btnInstall.BackColor = Color.FromArgb(51, 65, 85);
+                btnInstall.NormalBg = Color.FromArgb(51, 65, 85);
+                btnInstall.HoverBg = Color.FromArgb(51, 65, 85);
+                btnInstall.Invalidate();
                 SetProgress(88, "Running Elenx App Player setup (please wait)...");
 
                 var argSb = new StringBuilder();
@@ -483,7 +948,9 @@ namespace ElenxOnlineInstaller
             SetInputsEnabled(true);
             btnInstall.Enabled = true;
             btnInstall.Text = "Install Now";
-            btnInstall.BackColor = Color.FromArgb(51, 65, 85);
+            btnInstall.NormalBg = Color.FromArgb(30, 41, 59);
+            btnInstall.HoverBg = Color.FromArgb(15, 23, 42);
+            btnInstall.Invalidate();
         }
 
         private static bool IsValidCachedPackage(string path)
