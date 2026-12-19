@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = 'c:\Users\MAXXXX\Downloads\Clone bluestck'
-$srcDir = Join-Path $root 'elenx_src\online_installer_src'
-$assetsDir = Join-Path $root 'elenx_src\elenx_assets'
+$srcDir = Join-Path $root 'Elenx Emulator\online_installer_src'
+$assetsDir = Join-Path $root 'Elenx Emulator\elenx_assets'
 $outExe = Join-Path $root 'Elenx_5.22.125.1001_P64_Online_Installer.exe'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 

@@ -1,231 +1,225 @@
 package com.elenx.wallpaper;
 
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.os.Handler;
-import android.os.Looper;
+import android.content.res.AssetFileDescriptor;
+import android.media.MediaPlayer;
 import android.service.wallpaper.WallpaperService;
+import android.util.Log;
+import android.view.Surface;
 import android.view.SurfaceHolder;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 
 public class ElenxWallpaperService extends WallpaperService {
+    private static final String TAG = "ElenxWallpaper";
+
     @Override
     public Engine onCreateEngine() {
-        return new ElenxEngine();
+        return new VideoEngine();
     }
 
-    private class ElenxEngine extends Engine {
-        private final Handler handler = new Handler(Looper.getMainLooper());
+    private class VideoEngine extends Engine {
+        private MediaPlayer player;
+        private boolean prepared = false;
         private boolean visible = false;
-        private int width = 0;
-        private int height = 0;
-        private long startTimeNs = System.nanoTime();
-        private float xOffset = 0.5f;
+        private boolean surfaceReady = false;
+        private int generation = 0;
 
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint wavePaint1 = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wavePaint2 = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wavePaint3 = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path wavePath = new Path();
-        private final RectF tmpRect = new RectF();
-
-        private Bitmap glowSprite;
-        private Bitmap orbSprite;
-
-        private final float[] orbX = {0.14f, 0.29f, 0.45f, 0.62f, 0.77f, 0.89f, 0.22f, 0.53f};
-        private final float[] orbY = {0.22f, 0.68f, 0.35f, 0.76f, 0.26f, 0.59f, 0.82f, 0.49f};
-        private final float[] orbR = {0.020f, 0.026f, 0.015f, 0.029f, 0.021f, 0.017f, 0.024f, 0.027f};
-        private final float[] orbSpd = {0.40f, -0.34f, 0.54f, -0.28f, 0.46f, -0.50f, 0.32f, -0.42f};
-
-        private final Runnable drawRunner = new Runnable() {
-            @Override
-            public void run() {
-                drawFrame();
-                if (visible) {
-                    handler.postDelayed(this, 50); // Smooth ~20fps ambient motion with ultra-low CPU/GPU load
-                }
-            }
-        };
-
-        ElenxEngine() {
-            wavePaint1.setStyle(Paint.Style.FILL);
-            wavePaint2.setStyle(Paint.Style.FILL);
-            wavePaint3.setStyle(Paint.Style.FILL);
-
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeWidth(2.0f);
-            strokePaint.setColor(0x55FFFFFF);
-
-            gridPaint.setStyle(Paint.Style.STROKE);
-            gridPaint.setStrokeWidth(1.0f);
-            gridPaint.setColor(0x1464748B);
-        }
-
-        private Bitmap createRadialSprite(int size, int centerColor, int edgeColor) {
-            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-            Canvas bc = new Canvas(bmp);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            float half = size * 0.5f;
-            p.setShader(new RadialGradient(half, half, half, centerColor, edgeColor, Shader.TileMode.CLAMP));
-            bc.drawCircle(half, half, half, p);
-            return bmp;
+        @Override
+        public void onSurfaceCreated(SurfaceHolder holder) {
+            super.onSurfaceCreated(holder);
+            surfaceReady = true;
+            startVideo(holder);
         }
 
         @Override
         public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             super.onSurfaceChanged(holder, format, width, height);
-            this.width = width;
-            this.height = height;
-            rebuildShaders();
-            drawFrame();
-        }
-
-        private void rebuildShaders() {
-            if (width <= 0 || height <= 0) return;
-            bgPaint.setShader(new LinearGradient(
-                    0, 0, width, height,
-                    new int[]{0xFFAAB3C0, 0xFFB8C0CC, 0xFF939EAE, 0xFF6E7A8D},
-                    new float[]{0f, 0.35f, 0.72f, 1f},
-                    Shader.TileMode.CLAMP));
-
-            wavePaint1.setShader(new LinearGradient(
-                    0, height * 0.35f, width, height,
-                    0x44E2E8F0, 0x667C889A, Shader.TileMode.CLAMP));
-
-            wavePaint2.setShader(new LinearGradient(
-                    0, height * 0.45f, width, height,
-                    0x55CBD5E1, 0x665B6779, Shader.TileMode.CLAMP));
-
-            wavePaint3.setShader(new LinearGradient(
-                    0, height * 0.60f, width, height,
-                    0x44BAC3D0, 0x99424E60, Shader.TileMode.CLAMP));
-
-            if (glowSprite == null) {
-                glowSprite = createRadialSprite(256, 0x38FFFFFF, 0x00FFFFFF);
-            }
-            if (orbSprite == null) {
-                orbSprite = createRadialSprite(96, 0x77FFFFFF, 0x007C889A);
+            if (player != null && prepared) {
+                try {
+                    Surface s = holder.getSurface();
+                    if (s != null && s.isValid()) {
+                        player.setSurface(s);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "onSurfaceChanged setSurface warning", t);
+                }
             }
         }
 
         @Override
-        public void onVisibilityChanged(boolean visible) {
-            this.visible = visible;
-            handler.removeCallbacks(drawRunner);
-            if (visible) {
-                handler.post(drawRunner);
+        public void onVisibilityChanged(boolean isVisible) {
+            this.visible = isVisible;
+            if (player == null) {
+                if (isVisible && surfaceReady) {
+                    startVideo(getSurfaceHolder());
+                }
+                return;
+            }
+            if (!prepared) {
+                return;
+            }
+            try {
+                if (isVisible) {
+                    if (!player.isPlaying()) {
+                        player.start();
+                    }
+                } else {
+                    if (player.isPlaying()) {
+                        player.pause();
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "onVisibilityChanged warning", t);
             }
         }
 
         @Override
-        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep, int xPixelOffset, int yPixelOffset) {
-            this.xOffset = xOffset;
+        public void onSurfaceDestroyed(SurfaceHolder holder) {
+            surfaceReady = false;
+            releasePlayer();
+            super.onSurfaceDestroyed(holder);
         }
 
         @Override
         public void onDestroy() {
+            surfaceReady = false;
             visible = false;
-            handler.removeCallbacks(drawRunner);
-            if (glowSprite != null) { glowSprite.recycle(); glowSprite = null; }
-            if (orbSprite != null) { orbSprite.recycle(); orbSprite = null; }
+            releasePlayer();
             super.onDestroy();
         }
 
-        private void drawWave(Canvas c, float t, float baseYFrac, float ampFrac, float freq, float phase, Paint fill, boolean drawHighlight) {
-            float w = width;
-            float h = height;
-            float baseY = h * baseYFrac;
-            float amp = h * ampFrac;
-            float parallax = (xOffset - 0.5f) * 80f;
-
-            wavePath.reset();
-            wavePath.moveTo(0, h);
-            int steps = 28;
-            for (int i = 0; i <= steps; i++) {
-                float u = (float) i / steps;
-                float x = u * w;
-                float y = baseY
-                        + (float) Math.sin(u * freq * Math.PI * 2.0 + t + phase + parallax * 0.005f) * amp
-                        + (float) Math.cos(u * (freq * 0.65f) * Math.PI * 2.0 - t * 0.7f + phase) * (amp * 0.45f);
-                wavePath.lineTo(x, y);
+        private File ensureCachedVideo() throws Exception {
+            File cacheFile = new File(getCacheDir(), "elenx_wp.mp4");
+            if (cacheFile.exists() && cacheFile.length() > 1024 * 1024) {
+                return cacheFile;
             }
-            wavePath.lineTo(w, h);
-            wavePath.close();
-            c.drawPath(wavePath, fill);
-
-            if (drawHighlight) {
-                wavePath.reset();
-                for (int i = 0; i <= steps; i++) {
-                    float u = (float) i / steps;
-                    float x = u * w;
-                    float y = baseY
-                            + (float) Math.sin(u * freq * Math.PI * 2.0 + t + phase + parallax * 0.005f) * amp
-                            + (float) Math.cos(u * (freq * 0.65f) * Math.PI * 2.0 - t * 0.7f + phase) * (amp * 0.45f);
-                    if (i == 0) wavePath.moveTo(x, y);
-                    else wavePath.lineTo(x, y);
+            File tmp = new File(getCacheDir(), "elenx_wp.mp4.tmp");
+            InputStream in = null;
+            FileOutputStream out = null;
+            try {
+                in = getResources().openRawResource(R.raw.elenx_wp);
+                out = new FileOutputStream(tmp);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
                 }
-                c.drawPath(wavePath, strokePaint);
+                out.flush();
+            } finally {
+                if (in != null) try { in.close(); } catch (Throwable ignored) {}
+                if (out != null) try { out.close(); } catch (Throwable ignored) {}
+            }
+            if (cacheFile.exists()) {
+                cacheFile.delete();
+            }
+            tmp.renameTo(cacheFile);
+            return cacheFile;
+        }
+
+        private void startVideo(final SurfaceHolder holder) {
+            releasePlayer();
+            if (holder == null) return;
+            final Surface surface = holder.getSurface();
+            if (surface == null || !surface.isValid()) return;
+
+            final int myGen = ++generation;
+            try {
+                final MediaPlayer mp = new MediaPlayer();
+                player = mp;
+                prepared = false;
+
+                boolean loadedFd = false;
+                try {
+                    AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.elenx_wp);
+                    if (afd != null) {
+                        mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                        afd.close();
+                        loadedFd = true;
+                    }
+                } catch (Throwable fdErr) {
+                    Log.w(TAG, "openRawResourceFd fallback to cache file", fdErr);
+                }
+
+                if (!loadedFd) {
+                    File cached = ensureCachedVideo();
+                    mp.setDataSource(cached.getAbsolutePath());
+                }
+
+                mp.setSurface(surface);
+                try {
+                    mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+                } catch (Throwable scaleErr) {
+                    Log.w(TAG, "setVideoScalingMode warning", scaleErr);
+                }
+
+                mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                    @Override
+                    public void onPrepared(MediaPlayer m) {
+                        if (myGen != generation || player != m || !surfaceReady) {
+                            return;
+                        }
+                        prepared = true;
+                        try {
+                            m.setVolume(0f, 0f);
+                            m.setLooping(true);
+                            m.start();
+                            Log.i(TAG, "MediaPlayer started, visible=" + visible);
+                            if (!visible) {
+                                m.pause();
+                            }
+                        } catch (Throwable t) {
+                            Log.e(TAG, "Failed to start prepared MediaPlayer", t);
+                        }
+                    }
+                });
+
+                mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                    @Override
+                    public void onCompletion(MediaPlayer m) {
+                        if (myGen != generation || player != m || !visible || !prepared) {
+                            return;
+                        }
+                        try {
+                            m.seekTo(0);
+                            m.start();
+                        } catch (Throwable ignored) {}
+                    }
+                });
+
+                mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                    @Override
+                    public boolean onError(MediaPlayer m, int what, int extra) {
+                        Log.e(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
+                        if (myGen == generation) {
+                            prepared = false;
+                        }
+                        return true;
+                    }
+                });
+
+                mp.prepareAsync();
+            } catch (Throwable t) {
+                Log.e(TAG, "startVideo failed", t);
+                releasePlayer();
             }
         }
 
-        private void drawFrame() {
-            if (width <= 0 || height <= 0) return;
-            SurfaceHolder holder = getSurfaceHolder();
-            Canvas c = null;
-            try {
-                c = holder.lockCanvas();
-                if (c == null) return;
-
-                float t = (System.nanoTime() - startTimeNs) / 1_000_000_000.0f;
-
-                c.drawRect(0, 0, width, height, bgPaint);
-
-                if (glowSprite != null) {
-                    float gx = width * (0.5f + 0.25f * (float) Math.sin(t * 0.28f));
-                    float gy = height * (0.32f + 0.12f * (float) Math.cos(t * 0.21f));
-                    float gr = Math.max(width, height) * 0.55f;
-                    tmpRect.set(gx - gr, gy - gr, gx + gr, gy + gr);
-                    c.drawBitmap(glowSprite, null, tmpRect, bitmapPaint);
-                }
-
-                float shift = (t * 28f) % 140f;
-                for (float x = -height + shift; x < width + height; x += 140f) {
-                    c.drawLine(x, 0, x + height * 0.35f, height, gridPaint);
-                }
-
-                if (orbSprite != null) {
-                    float minDim = Math.min(width, height);
-                    for (int i = 0; i < orbX.length; i++) {
-                        float ox = ((orbX[i] + t * orbSpd[i] * 0.04f + (float) Math.sin(t * 0.45f + i) * 0.025f) % 1.15f);
-                        if (ox < -0.08f) ox += 1.2f;
-                        float oy = ((orbY[i] + (float) Math.cos(t * 0.38f + i * 1.3f) * 0.045f) % 1.1f);
-                        if (oy < -0.05f) oy += 1.15f;
-                        float cx = ox * width;
-                        float cy = oy * height;
-                        float r = orbR[i] * minDim * (0.9f + 0.15f * (float) Math.sin(t * 1.1f + i));
-                        tmpRect.set(cx - r, cy - r, cx + r, cy + r);
-                        c.drawBitmap(orbSprite, null, tmpRect, bitmapPaint);
-                    }
-                }
-
-                drawWave(c, t * 0.65f, 0.56f, 0.055f, 1.3f, 0.0f, wavePaint1, true);
-                drawWave(c, -t * 0.50f, 0.68f, 0.048f, 1.7f, 2.1f, wavePaint2, true);
-                drawWave(c, t * 0.85f, 0.80f, 0.040f, 2.1f, 4.2f, wavePaint3, false);
-
-            } finally {
-                if (c != null) {
-                    try {
-                        holder.unlockCanvasAndPost(c);
-                    } catch (Exception ignored) {}
-                }
+        private void releasePlayer() {
+            generation++;
+            prepared = false;
+            MediaPlayer mp = player;
+            player = null;
+            if (mp != null) {
+                try {
+                    mp.setSurface(null);
+                } catch (Throwable ignored) {}
+                try {
+                    if (mp.isPlaying()) mp.stop();
+                } catch (Throwable ignored) {}
+                try {
+                    mp.release();
+                } catch (Throwable ignored) {}
             }
         }
     }

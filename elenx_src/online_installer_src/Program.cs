@@ -23,8 +23,8 @@ namespace ElenxOnlineInstaller
         public const string DownloadUrl =
             "https://github.com/anshkumar258090-alt/elenx-app-player/releases/download/v5.22.125.1001/Elenx_5.22.125.1001_P64_Offline_Installer.exe";
         public const string ExpectedSha256 =
-            "7c3af0168f7b4fe569c0485ccee6c6d69d55a5a6a4a763c941cd30e249697a18";
-        public const long ExpectedSize = 1021279822L;
+            "c016408584dc903f487892bcbab35cd4735215a4c355bc08ef9bd2d0af760356";
+        public const long ExpectedSize = 1023955370L;
         public const string OfflineExeName = "Elenx_5.22.125.1001_P64_Offline_Installer.exe";
         public const string DiscordUrl = "https://discord.gg/673eRx5SXs";
         public const string WebsiteUrl = "https://elenx.in/";
@@ -507,7 +507,7 @@ namespace ElenxOnlineInstaller
             // Progress + Primary CTA
             lblStatus = new Label
             {
-                Text = "Ready to download & install Elenx 5.22.125.1001 P64 (~974 MB)",
+                Text = "Ready to download & install Elenx 5.22.125.1001 P64 (~977 MB)",
                 Location = new Point(26, 326),
                 Size = new Size(500, 20),
                 ForeColor = Color.FromArgb(30, 41, 59),
@@ -693,7 +693,7 @@ namespace ElenxOnlineInstaller
 
             DrawPill(g, 124, 96, "v5.22.125.1001", Color.FromArgb(51, 65, 85), Color.White);
             DrawPill(g, 232, 96, "Up to 400 FPS", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
-            DrawPill(g, 336, 96, "Offline Engine ~974 MB", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
+            DrawPill(g, 336, 96, "Offline Engine ~977 MB", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
 
             // Outer 1px frame border
             using (var framePen = new Pen(Color.FromArgb(148, 160, 176), 1f))

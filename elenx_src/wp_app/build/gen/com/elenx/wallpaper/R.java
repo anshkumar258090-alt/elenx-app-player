@@ -11,10 +11,13 @@ public final class R {
   public static final class drawable {
     public static final int ic_elenx_wp=0x7f010000;
   }
+  public static final class raw {
+    public static final int elenx_wp=0x7f020000;
+  }
   public static final class string {
-    public static final int wp_desc=0x7f020000;
+    public static final int wp_desc=0x7f030000;
   }
   public static final class xml {
-    public static final int elenx_wallpaper=0x7f030000;
+    public static final int elenx_wallpaper=0x7f040000;
   }
 }

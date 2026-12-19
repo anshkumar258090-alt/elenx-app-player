@@ -9,3 +9,4 @@ publish/
 *.gif
 *.mp4
 *.log
+!elenx_src/wp_app/res/raw/elenx_wp.mp4
