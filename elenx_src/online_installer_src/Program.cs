@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -11,8 +13,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -20,15 +24,27 @@ namespace ElenxOnlineInstaller
 {
     internal static class Config
     {
-        public const string DownloadUrl =
-            "https://github.com/anshkumar258090-alt/elenx-app-player/releases/download/v5.22.125.1001/Elenx_5.22.125.1001_P64_Offline_Installer.exe";
-        public const string ExpectedSha256 =
-            "c016408584dc903f487892bcbab35cd4735215a4c355bc08ef9bd2d0af760356";
-        public const long ExpectedSize = 1023955370L;
+        public const string GitHubRepo = "anshkumar258090-alt/elenx-app-player";
+        public const string LatestApiUrl =
+            "https://api.github.com/repos/anshkumar258090-alt/elenx-app-player/releases/latest";
+        public const string FallbackLatestDownloadUrl =
+            "https://github.com/anshkumar258090-alt/elenx-app-player/releases/latest/download/Elenx_5.22.125.1001_P64_Offline_Installer.exe";
+        public const string FallbackLatestShaUrl =
+            "https://github.com/anshkumar258090-alt/elenx-app-player/releases/latest/download/Elenx_5.22.125.1001_P64_Offline_Installer.exe.sha256";
+        public const string DefaultTag = "v5.22.125.1001";
         public const string OfflineExeName = "Elenx_5.22.125.1001_P64_Offline_Installer.exe";
         public const string DiscordUrl = "https://discord.gg/673eRx5SXs";
         public const string WebsiteUrl = "https://elenx.in/";
         public const string YouTubeUrl = "https://youtube.com/@elenxbr7?si=ya2bBoquj0mw8u-6";
+    }
+
+    internal sealed class ReleaseManifest
+    {
+        public string TagName;
+        public string AssetName;
+        public string DownloadUrl;
+        public string ExpectedSha256;
+        public long ExpectedSize;
     }
 
     internal static class Program
@@ -391,6 +407,8 @@ namespace ElenxOnlineInstaller
 
         private CancellationTokenSource cts;
         private bool busy;
+        private ReleaseManifest liveRelease;
+        private Task<ReleaseManifest> prefetchTask;
 
         public OnlineInstallerForm()
         {
@@ -507,7 +525,7 @@ namespace ElenxOnlineInstaller
             // Progress + Primary CTA
             lblStatus = new Label
             {
-                Text = "Ready to download & install Elenx 5.22.125.1001 P64 (~977 MB)",
+                Text = "Ready to download & install latest Elenx App Player (auto-sync GitHub)",
                 Location = new Point(26, 326),
                 Size = new Size(500, 20),
                 ForeColor = Color.FromArgb(30, 41, 59),
@@ -577,6 +595,7 @@ namespace ElenxOnlineInstaller
             RefreshFooterPath();
 
             MouseDown += OnDragForm;
+            Shown += (s, e) => { prefetchTask = PrefetchReleaseMetadataAsync(); };
             FormClosing += (s, e) =>
             {
                 if (busy && cts != null && !cts.IsCancellationRequested)
@@ -691,16 +710,23 @@ namespace ElenxOnlineInstaller
                 g.DrawString("P64 Edition  •  White-Grey Soft UI  •  Animated Wallpaper", subFont, subBrush, 124, 67);
             }
 
-            DrawPill(g, 124, 96, "v5.22.125.1001", Color.FromArgb(51, 65, 85), Color.White);
-            DrawPill(g, 232, 96, "Up to 400 FPS", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
-            DrawPill(g, 336, 96, "Offline Engine ~977 MB", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
+            string tagPill = (liveRelease != null && !string.IsNullOrEmpty(liveRelease.TagName))
+                ? liveRelease.TagName
+                : Config.DefaultTag;
+            string sizePill = (liveRelease != null && liveRelease.ExpectedSize > 0)
+                ? string.Format("Offline Engine ~{0} MB", (long)Math.Round(liveRelease.ExpectedSize / (1024.0 * 1024.0)))
+                : "Latest GitHub Build";
+
+            int px = DrawPill(g, 124, 96, tagPill, Color.FromArgb(51, 65, 85), Color.White);
+            px = DrawPill(g, px, 96, "Up to 400 FPS", Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
+            DrawPill(g, px, 96, sizePill, Color.FromArgb(220, 227, 236), Color.FromArgb(30, 41, 59));
 
             // Outer 1px frame border
             using (var framePen = new Pen(Color.FromArgb(148, 160, 176), 1f))
                 g.DrawRectangle(framePen, 0, 0, Width - 1, Height - 1);
         }
 
-        private static void DrawPill(Graphics g, int x, int y, string text, Color bg, Color fg)
+        private static int DrawPill(Graphics g, int x, int y, string text, Color bg, Color fg)
         {
             using (var f = new Font("Segoe UI", 8.0f, FontStyle.Bold))
             {
@@ -716,6 +742,7 @@ namespace ElenxOnlineInstaller
                     if (bg.R > 180) g.DrawPath(pen, p);
                     g.DrawString(text, f, tb, rect, sf);
                 }
+                return rect.Right + 8;
             }
         }
 
@@ -804,7 +831,7 @@ namespace ElenxOnlineInstaller
             catch { return 0L; }
         }
 
-        private static string ChooseTempExePath(string targetDataDir)
+        private static string ChooseTempExePath(string targetDataDir, string assetName)
         {
             string tempDir = Path.Combine(Path.GetTempPath(), "ElenxOnlineSetup");
             string dataTempDir = Path.Combine(targetDataDir, "_DownloadTemp");
@@ -812,7 +839,216 @@ namespace ElenxOnlineInstaller
             long dataFree = GetFreeBytes(targetDataDir);
             string chosenDir = (dataFree > tempFree && tempFree < 1500L * 1024L * 1024L) ? dataTempDir : tempDir;
             Directory.CreateDirectory(chosenDir);
-            return Path.Combine(chosenDir, Config.OfflineExeName);
+            string safeName = string.IsNullOrEmpty(assetName) ? Config.OfflineExeName : Path.GetFileName(assetName);
+            return Path.Combine(chosenDir, safeName);
+        }
+
+        private async Task<ReleaseManifest> PrefetchReleaseMetadataAsync()
+        {
+            try
+            {
+                var rel = await ResolveLatestReleaseAsync(CancellationToken.None);
+                if (!IsDisposed && rel != null)
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        liveRelease = rel;
+                        Invalidate();
+                        if (!busy)
+                        {
+                            double mb = rel.ExpectedSize > 0 ? (rel.ExpectedSize / (1024.0 * 1024.0)) : 0;
+                            string ver = string.IsNullOrEmpty(rel.TagName) ? "Latest" : rel.TagName.TrimStart('v');
+                            lblStatus.Text = mb > 0
+                                ? string.Format("Ready to download & install Elenx {0} (~{1:F0} MB)", ver, mb)
+                                : string.Format("Ready to download & install Elenx {0}", ver);
+                        }
+                    }));
+                }
+                return rel;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsHexSha256(string s)
+        {
+            return !string.IsNullOrEmpty(s) && Regex.IsMatch(s, "^[0-9a-fA-F]{64}$");
+        }
+
+        private static string ParseSha256FromText(string text, out string parsedName)
+        {
+            parsedName = null;
+            if (string.IsNullOrEmpty(text)) return null;
+            Match m = Regex.Match(text.Trim(), @"^([0-9a-fA-F]{64})(?:\s+\*?(.+))?$", RegexOptions.Multiline);
+            if (!m.Success) return null;
+            if (m.Groups[2].Success)
+            {
+                string fn = m.Groups[2].Value.Trim();
+                if (!string.IsNullOrEmpty(fn)) parsedName = Path.GetFileName(fn);
+            }
+            return m.Groups[1].Value.ToLowerInvariant();
+        }
+
+        internal static async Task<ReleaseManifest> ResolveLatestReleaseAsync(CancellationToken token)
+        {
+            Exception apiErr = null;
+            try
+            {
+                var handler = new HttpClientHandler
+                {
+                    AllowAutoRedirect = true,
+                    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+                };
+                using (var client = new HttpClient(handler))
+                {
+                    client.Timeout = TimeSpan.FromSeconds(25);
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
+                    client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+
+                    using (var resp = await client.GetAsync(Config.LatestApiUrl, token))
+                    {
+                        resp.EnsureSuccessStatusCode();
+                        string json = await resp.Content.ReadAsStringAsync();
+                        var ser = new JavaScriptSerializer();
+                        var root = ser.DeserializeObject(json) as IDictionary<string, object>;
+                        if (root != null && root.ContainsKey("assets"))
+                        {
+                            string tagName = root.ContainsKey("tag_name") && root["tag_name"] != null
+                                ? root["tag_name"].ToString()
+                                : Config.DefaultTag;
+                            var assets = root["assets"] as IEnumerable;
+                            IDictionary<string, object> chosenExe = null;
+                            var shaAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                            if (assets != null)
+                            {
+                                foreach (object item in assets)
+                                {
+                                    var asset = item as IDictionary<string, object>;
+                                    if (asset == null || !asset.ContainsKey("name") || asset["name"] == null) continue;
+                                    string name = asset["name"].ToString();
+                                    string url = asset.ContainsKey("browser_download_url") && asset["browser_download_url"] != null
+                                        ? asset["browser_download_url"].ToString() : null;
+
+                                    if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(url))
+                                    {
+                                        shaAssets[name] = url;
+                                        continue;
+                                    }
+                                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                                    if (name.IndexOf("Online", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+
+                                    if (chosenExe == null || name.IndexOf("Offline", StringComparison.OrdinalIgnoreCase) >= 0)
+                                        chosenExe = asset;
+                                }
+                            }
+
+                            if (chosenExe != null)
+                            {
+                                string exeName = chosenExe["name"].ToString();
+                                string exeUrl = chosenExe["browser_download_url"].ToString();
+                                long exeSize = Convert.ToInt64(chosenExe["size"]);
+                                string sha = null;
+
+                                if (chosenExe.ContainsKey("digest") && chosenExe["digest"] != null)
+                                {
+                                    string dg = chosenExe["digest"].ToString().Trim();
+                                    if (dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                                        dg = dg.Substring(7).Trim();
+                                    if (IsHexSha256(dg))
+                                        sha = dg.ToLowerInvariant();
+                                }
+
+                                if (string.IsNullOrEmpty(sha))
+                                {
+                                    string shaUrl = null;
+                                    if (shaAssets.ContainsKey(exeName + ".sha256"))
+                                        shaUrl = shaAssets[exeName + ".sha256"];
+                                    else
+                                    {
+                                        foreach (string k in shaAssets.Keys) { shaUrl = shaAssets[k]; break; }
+                                    }
+                                    if (!string.IsNullOrEmpty(shaUrl))
+                                    {
+                                        string shaTxt = await client.GetStringAsync(shaUrl);
+                                        string unused;
+                                        sha = ParseSha256FromText(shaTxt, out unused);
+                                    }
+                                }
+
+                                if (!string.IsNullOrEmpty(exeUrl) && exeSize > 0 && IsHexSha256(sha))
+                                {
+                                    return new ReleaseManifest
+                                    {
+                                        TagName = tagName,
+                                        AssetName = exeName,
+                                        DownloadUrl = exeUrl,
+                                        ExpectedSha256 = sha,
+                                        ExpectedSize = exeSize
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { apiErr = ex; }
+
+            // Fallback when GitHub API is rate-limited: read latest/download/*.sha256 + HEAD ContentLength
+            try
+            {
+                var handler = new HttpClientHandler { AllowAutoRedirect = true };
+                using (var client = new HttpClient(handler))
+                {
+                    client.Timeout = TimeSpan.FromSeconds(25);
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
+
+                    string shaTxt = await client.GetStringAsync(Config.FallbackLatestShaUrl);
+                    string parsedName;
+                    string sha = ParseSha256FromText(shaTxt, out parsedName);
+                    string assetName = !string.IsNullOrEmpty(parsedName) ? parsedName : Config.OfflineExeName;
+                    string dlUrl = "https://github.com/" + Config.GitHubRepo + "/releases/latest/download/" + assetName;
+
+                    long size = 0;
+                    string resolvedTag = Config.DefaultTag;
+                    using (var headReq = new HttpRequestMessage(HttpMethod.Head, dlUrl))
+                    using (var headResp = await client.SendAsync(headReq, token))
+                    {
+                        headResp.EnsureSuccessStatusCode();
+                        if (headResp.Content != null && headResp.Content.Headers.ContentLength.HasValue)
+                            size = headResp.Content.Headers.ContentLength.Value;
+                        if (headResp.RequestMessage != null && headResp.RequestMessage.RequestUri != null)
+                        {
+                            Match tm = Regex.Match(headResp.RequestMessage.RequestUri.AbsoluteUri, @"/releases/download/([^/]+)/");
+                            if (tm.Success) resolvedTag = tm.Groups[1].Value;
+                        }
+                    }
+
+                    if (size > 0 && IsHexSha256(sha))
+                    {
+                        return new ReleaseManifest
+                        {
+                            TagName = resolvedTag,
+                            AssetName = assetName,
+                            DownloadUrl = dlUrl,
+                            ExpectedSha256 = sha,
+                            ExpectedSize = size
+                        };
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception fbErr)
+            {
+                throw new InvalidOperationException(
+                    "Could not resolve latest release metadata from GitHub: " +
+                    (apiErr != null ? apiErr.Message + " / " : "") + fbErr.Message);
+            }
+
+            throw new InvalidOperationException("Latest GitHub release metadata is incomplete (missing EXE or SHA-256).");
         }
 
         private async Task OnInstallClickAsync()
@@ -848,24 +1084,54 @@ namespace ElenxOnlineInstaller
             btnInstall.Invalidate();
             cts = new CancellationTokenSource();
 
-            string stageExe = ChooseTempExePath(dataDir);
-            string partExe = stageExe + ".part";
+            string stageExe = null;
+            string partExe = null;
+            string metaExe = null;
 
             try
             {
-                if (!IsValidCachedPackage(stageExe))
+                SetProgress(2, "Checking latest Elenx release on GitHub...");
+                ReleaseManifest rel = liveRelease;
+                if (rel == null && prefetchTask != null)
+                {
+                    try { rel = await prefetchTask; } catch { }
+                }
+                if (rel == null)
+                    rel = await ResolveLatestReleaseAsync(cts.Token);
+
+                liveRelease = rel;
+                Invalidate();
+
+                stageExe = ChooseTempExePath(dataDir, rel.AssetName);
+                partExe = stageExe + ".part";
+                metaExe = stageExe + ".meta";
+
+                if (!IsValidCachedPackage(stageExe, rel))
                 {
                     if (File.Exists(stageExe))
                     {
                         try { File.Delete(stageExe); } catch { }
                     }
-                    await DownloadWithResumeAsync(Config.DownloadUrl, partExe, cts.Token);
+
+                    string expectedMeta = rel.DownloadUrl + "|" + rel.ExpectedSize + "|" + rel.ExpectedSha256;
+                    if (File.Exists(partExe))
+                    {
+                        string oldMeta = File.Exists(metaExe) ? File.ReadAllText(metaExe, Encoding.UTF8).Trim() : "";
+                        if (!string.Equals(oldMeta, expectedMeta, StringComparison.Ordinal))
+                        {
+                            try { File.Delete(partExe); } catch { }
+                        }
+                    }
+                    File.WriteAllText(metaExe, expectedMeta, Encoding.UTF8);
+
+                    await DownloadWithResumeAsync(rel, partExe, cts.Token);
                     SetProgress(84, "Verifying downloaded Elenx package (SHA-256)...");
-                    bool ok = await Task.Run(() => VerifySha256AndTrailer(partExe));
+                    bool ok = await Task.Run(() => VerifySha256AndTrailer(partExe, rel));
                     if (!ok)
                         throw new InvalidOperationException("Downloaded file checksum verification failed. Please check your internet connection and retry.");
                     if (File.Exists(stageExe)) File.Delete(stageExe);
                     File.Move(partExe, stageExe);
+                    try { if (File.Exists(metaExe)) File.Delete(metaExe); } catch { }
                 }
                 else
                 {
@@ -912,6 +1178,7 @@ namespace ElenxOnlineInstaller
                 }
 
                 try { File.Delete(stageExe); } catch { }
+                try { if (!string.IsNullOrEmpty(metaExe) && File.Exists(metaExe)) File.Delete(metaExe); } catch { }
                 try
                 {
                     string d = Path.GetDirectoryName(stageExe);
@@ -953,24 +1220,24 @@ namespace ElenxOnlineInstaller
             btnInstall.Invalidate();
         }
 
-        private static bool IsValidCachedPackage(string path)
+        private static bool IsValidCachedPackage(string path, ReleaseManifest rel)
         {
-            if (!File.Exists(path)) return false;
+            if (rel == null || !File.Exists(path)) return false;
             try
             {
                 var fi = new FileInfo(path);
-                if (fi.Length != Config.ExpectedSize) return false;
-                return VerifySha256AndTrailer(path);
+                if (fi.Length != rel.ExpectedSize) return false;
+                return VerifySha256AndTrailer(path, rel);
             }
             catch { return false; }
         }
 
-        private static bool VerifySha256AndTrailer(string path)
+        private static bool VerifySha256AndTrailer(string path, ReleaseManifest rel)
         {
-            if (!File.Exists(path)) return false;
+            if (rel == null || !File.Exists(path)) return false;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                if (fs.Length < 24 || (Config.ExpectedSize > 0 && fs.Length != Config.ExpectedSize))
+                if (fs.Length < 24 || (rel.ExpectedSize > 0 && fs.Length != rel.ExpectedSize))
                     return false;
 
                 fs.Seek(-24, SeekOrigin.End);
@@ -994,12 +1261,12 @@ namespace ElenxOnlineInstaller
                     byte[] hash = sha.ComputeHash(fs);
                     var sb = new StringBuilder(64);
                     for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
-                    return string.Equals(sb.ToString(), Config.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(sb.ToString(), rel.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
                 }
             }
         }
 
-        private async Task DownloadWithResumeAsync(string url, string partPath, CancellationToken token)
+        private async Task DownloadWithResumeAsync(ReleaseManifest rel, string partPath, CancellationToken token)
         {
             const int maxAttempts = 6;
             Exception lastEx = null;
@@ -1010,12 +1277,12 @@ namespace ElenxOnlineInstaller
                 try
                 {
                     long existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0L;
-                    if (existing > Config.ExpectedSize)
+                    if (existing > rel.ExpectedSize)
                     {
                         File.Delete(partPath);
                         existing = 0L;
                     }
-                    if (existing == Config.ExpectedSize)
+                    if (existing == rel.ExpectedSize)
                         return;
 
                     var handler = new HttpClientHandler
@@ -1026,27 +1293,27 @@ namespace ElenxOnlineInstaller
                     using (var client = new HttpClient(handler))
                     {
                         client.Timeout = Timeout.InfiniteTimeSpan;
-                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/5.22.125.1001");
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
 
-                        var req = new HttpRequestMessage(HttpMethod.Get, url);
+                        var req = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl);
                         if (existing > 0)
                             req.Headers.Range = new RangeHeaderValue(existing, null);
 
-                        SetProgress((int)(82.0 * existing / Math.Max(1L, Config.ExpectedSize)),
+                        SetProgress((int)(82.0 * existing / Math.Max(1L, rel.ExpectedSize)),
                             existing > 0
                                 ? string.Format("Resuming download from {0:F1} MB...", existing / (1024.0 * 1024.0))
                                 : "Connecting to GitHub release server...");
 
                         using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token))
                         {
-                            if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing == Config.ExpectedSize)
+                            if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing == rel.ExpectedSize)
                                 return;
                             resp.EnsureSuccessStatusCode();
 
                             bool append = resp.StatusCode == HttpStatusCode.PartialContent && existing > 0;
                             if (!append) existing = 0L;
 
-                            long total = Config.ExpectedSize;
+                            long total = rel.ExpectedSize;
                             if (resp.Content.Headers.ContentLength.HasValue)
                             {
                                 total = append
