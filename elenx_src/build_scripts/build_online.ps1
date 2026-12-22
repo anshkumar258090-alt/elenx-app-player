@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
-$root = 'c:\Users\MAXXXX\Downloads\Clone bluestck'
-$srcDir = Join-Path $root 'Elenx Emulator\online_installer_src'
-$assetsDir = Join-Path $root 'Elenx Emulator\elenx_assets'
-$outExe = Join-Path $root 'Elenx_5.22.125.1001_P64_Online_Installer.exe'
+$elenxSrc = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $elenxSrc
+$srcDir = Join-Path $elenxSrc 'online_installer_src'
+$assetsDir = Join-Path $elenxSrc 'elenx_assets'
+$outExe = 'c:\Users\MAXXXX\Downloads\Clone bluestck\Elenx_5.22.125.1001_P64_Online_Installer.exe'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 
 if (!(Test-Path $csc)) { throw "Missing .NET 4.x csc.exe at $csc" }

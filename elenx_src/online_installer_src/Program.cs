@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -54,7 +55,10 @@ namespace ElenxOnlineInstaller
         {
             ServicePointManager.SecurityProtocol =
                 (SecurityProtocolType)3072 | (SecurityProtocolType)12288 | SecurityProtocolType.Tls12;
-            ServicePointManager.DefaultConnectionLimit = 8;
+            ServicePointManager.DefaultConnectionLimit = 32;
+            ServicePointManager.Expect100Continue = false;
+            ServicePointManager.UseNagleAlgorithm = false;
+            ServicePointManager.MaxServicePointIdleTime = 60000;
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -808,11 +812,13 @@ namespace ElenxOnlineInstaller
 
         private void SetProgress(int pct, string msg)
         {
-            if (InvokeRequired)
+            if (InvokeRequired && IsHandleCreated)
             {
                 BeginInvoke((Action)(() => SetProgress(pct, msg)));
                 return;
             }
+            if (InvokeRequired)
+                return;
             if (pct < 0) pct = 0;
             if (pct > 100) pct = 100;
             progressBar.Value = pct;
@@ -907,10 +913,10 @@ namespace ElenxOnlineInstaller
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
                     client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-                    using (var resp = await client.GetAsync(Config.LatestApiUrl, token))
+                    using (var resp = await client.GetAsync(Config.LatestApiUrl, token).ConfigureAwait(false))
                     {
                         resp.EnsureSuccessStatusCode();
-                        string json = await resp.Content.ReadAsStringAsync();
+                        string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                         var ser = new JavaScriptSerializer();
                         var root = ser.DeserializeObject(json) as IDictionary<string, object>;
                         if (root != null && root.ContainsKey("assets"))
@@ -972,7 +978,7 @@ namespace ElenxOnlineInstaller
                                     }
                                     if (!string.IsNullOrEmpty(shaUrl))
                                     {
-                                        string shaTxt = await client.GetStringAsync(shaUrl);
+                                        string shaTxt = await client.GetStringAsync(shaUrl).ConfigureAwait(false);
                                         string unused;
                                         sha = ParseSha256FromText(shaTxt, out unused);
                                     }
@@ -1006,7 +1012,7 @@ namespace ElenxOnlineInstaller
                     client.Timeout = TimeSpan.FromSeconds(25);
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
 
-                    string shaTxt = await client.GetStringAsync(Config.FallbackLatestShaUrl);
+                    string shaTxt = await client.GetStringAsync(Config.FallbackLatestShaUrl).ConfigureAwait(false);
                     string parsedName;
                     string sha = ParseSha256FromText(shaTxt, out parsedName);
                     string assetName = !string.IsNullOrEmpty(parsedName) ? parsedName : Config.OfflineExeName;
@@ -1015,7 +1021,7 @@ namespace ElenxOnlineInstaller
                     long size = 0;
                     string resolvedTag = Config.DefaultTag;
                     using (var headReq = new HttpRequestMessage(HttpMethod.Head, dlUrl))
-                    using (var headResp = await client.SendAsync(headReq, token))
+                    using (var headResp = await client.SendAsync(headReq, token).ConfigureAwait(false))
                     {
                         headResp.EnsureSuccessStatusCode();
                         if (headResp.Content != null && headResp.Content.Headers.ContentLength.HasValue)
@@ -1114,12 +1120,14 @@ namespace ElenxOnlineInstaller
                     }
 
                     string expectedMeta = rel.DownloadUrl + "|" + rel.ExpectedSize + "|" + rel.ExpectedSha256;
+                    string mapExe = partExe + ".map";
                     if (File.Exists(partExe))
                     {
                         string oldMeta = File.Exists(metaExe) ? File.ReadAllText(metaExe, Encoding.UTF8).Trim() : "";
                         if (!string.Equals(oldMeta, expectedMeta, StringComparison.Ordinal))
                         {
                             try { File.Delete(partExe); } catch { }
+                            try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
                         }
                     }
                     File.WriteAllText(metaExe, expectedMeta, Encoding.UTF8);
@@ -1128,9 +1136,14 @@ namespace ElenxOnlineInstaller
                     SetProgress(84, "Verifying downloaded Elenx package (SHA-256)...");
                     bool ok = await Task.Run(() => VerifySha256AndTrailer(partExe, rel));
                     if (!ok)
+                    {
+                        try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
+                        try { if (File.Exists(partExe)) File.Delete(partExe); } catch { }
                         throw new InvalidOperationException("Downloaded file checksum verification failed. Please check your internet connection and retry.");
+                    }
                     if (File.Exists(stageExe)) File.Delete(stageExe);
                     File.Move(partExe, stageExe);
+                    try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
                     try { if (File.Exists(metaExe)) File.Delete(metaExe); } catch { }
                 }
                 else
@@ -1266,7 +1279,329 @@ namespace ElenxOnlineInstaller
             }
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool DeviceIoControl(
+            Microsoft.Win32.SafeHandles.SafeFileHandle hDevice,
+            uint dwIoControlCode,
+            IntPtr lpInBuffer,
+            int nInBufferSize,
+            IntPtr lpOutBuffer,
+            int nOutBufferSize,
+            out int lpBytesReturned,
+            IntPtr lpOverlapped);
+
         private async Task DownloadWithResumeAsync(ReleaseManifest rel, string partPath, CancellationToken token)
+        {
+            const int maxWorkers = 12;
+            const int chunkSize = 8 * 1024 * 1024; // 8 MB parallel work-stealing segments
+
+            SetProgress(1, "Connecting with multi-stream accelerator...");
+
+            string resolvedUrl = rel.DownloadUrl;
+            long total = rel.ExpectedSize;
+            bool supportsRanges = false;
+
+            try
+            {
+                using (var probeHandler = new HttpClientHandler { AllowAutoRedirect = true, AutomaticDecompression = DecompressionMethods.None })
+                using (var probeClient = new HttpClient(probeHandler))
+                {
+                    probeClient.Timeout = TimeSpan.FromSeconds(25);
+                    probeClient.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                    var probeReq = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl);
+                    probeReq.Headers.Range = new RangeHeaderValue(0, 0);
+                    using (var probeResp = await probeClient.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    {
+                        probeResp.EnsureSuccessStatusCode();
+                        if (probeResp.RequestMessage != null && probeResp.RequestMessage.RequestUri != null)
+                            resolvedUrl = probeResp.RequestMessage.RequestUri.AbsoluteUri;
+                        supportsRanges = probeResp.StatusCode == HttpStatusCode.PartialContent;
+                        if (total <= 0 && probeResp.Content.Headers.ContentRange != null && probeResp.Content.Headers.ContentRange.Length.HasValue)
+                            total = probeResp.Content.Headers.ContentRange.Length.Value;
+                        else if (total <= 0 && probeResp.Content.Headers.ContentLength.HasValue && !supportsRanges)
+                            total = probeResp.Content.Headers.ContentLength.Value;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch
+            {
+                supportsRanges = false;
+            }
+
+            if (supportsRanges && total > chunkSize)
+            {
+                bool parallelDone = await DownloadParallelRangeAsync(rel, resolvedUrl, total, partPath, maxWorkers, chunkSize, token).ConfigureAwait(false);
+                if (parallelDone)
+                    return;
+            }
+
+            await DownloadSingleStreamAsync(rel, partPath, token).ConfigureAwait(false);
+        }
+
+        private async Task<bool> DownloadParallelRangeAsync(
+            ReleaseManifest rel, string initialUrl, long total, string partPath, int maxWorkers, int chunkSize, CancellationToken token)
+        {
+            int numChunks = (int)((total + chunkSize - 1L) / chunkSize);
+            string mapPath = partPath + ".map";
+            byte[] bitmap = new byte[numChunks];
+            var queue = new ConcurrentQueue<int>();
+            long alreadyDone = 0L;
+
+            await Task.Run(() =>
+            {
+                bool canResume = File.Exists(partPath) && File.Exists(mapPath)
+                    && new FileInfo(partPath).Length == total
+                    && new FileInfo(mapPath).Length == numChunks;
+                if (canResume)
+                {
+                    byte[] oldMap = File.ReadAllBytes(mapPath);
+                    Buffer.BlockCopy(oldMap, 0, bitmap, 0, numChunks);
+                }
+                else
+                {
+                    using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                    {
+                        int dummy;
+                        DeviceIoControl(fs.SafeFileHandle, 0x000900C4u, IntPtr.Zero, 0, IntPtr.Zero, 0, out dummy, IntPtr.Zero);
+                        fs.SetLength(total);
+                    }
+                    File.WriteAllBytes(mapPath, bitmap);
+                }
+
+                for (int i = 0; i < numChunks; i++)
+                {
+                    if (bitmap[i] == 1)
+                    {
+                        long len = Math.Min((long)chunkSize, total - (long)i * chunkSize);
+                        alreadyDone += len;
+                    }
+                    else
+                    {
+                        queue.Enqueue(i);
+                    }
+                }
+            }, token).ConfigureAwait(false);
+
+            if (queue.IsEmpty)
+                return true;
+
+            long downloaded = alreadyDone;
+            int workers = Math.Min(maxWorkers, queue.Count);
+            int globalFailures = 0;
+            Exception fatalErr = null;
+            string currentUrl = initialUrl;
+            object urlLock = new object();
+            object mapLock = new object();
+            int completedSinceFlush = 0;
+
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = true,
+                AutomaticDecompression = DecompressionMethods.None,
+                MaxConnectionsPerServer = Math.Max(16, workers + 4)
+            };
+
+            using (var client = new HttpClient(handler))
+            using (var doneCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                client.Timeout = TimeSpan.FromMinutes(4);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                CancellationToken wToken = doneCts.Token;
+
+                var sw = Stopwatch.StartNew();
+                long lastBytes = Interlocked.Read(ref downloaded);
+                long lastMs = 0L;
+                double emaMbps = 0.0;
+
+                var workerTasks = new Task[workers];
+                for (int w = 0; w < workers; w++)
+                {
+                    workerTasks[w] = Task.Run(async () =>
+                    {
+                        byte[] buf = new byte[262144]; // 256 KB read buffer off UI thread
+                        using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 262144, false))
+                        {
+                            int chunkIdx;
+                            while (!wToken.IsCancellationRequested && queue.TryDequeue(out chunkIdx))
+                            {
+                                long start = (long)chunkIdx * chunkSize;
+                                long end = Math.Min(total - 1L, start + chunkSize - 1L);
+                                int expectedLen = (int)(end - start + 1L);
+                                bool chunkOk = false;
+
+                                for (int retry = 0; retry < 4 && !wToken.IsCancellationRequested; retry++)
+                                {
+                                    int chunkGot = 0;
+                                    int retryDelayMs = 0;
+                                    try
+                                    {
+                                        string targetUrl;
+                                        lock (urlLock) { targetUrl = currentUrl; }
+
+                                        using (var req = new HttpRequestMessage(HttpMethod.Get, targetUrl))
+                                        {
+                                            req.Headers.Range = new RangeHeaderValue(start, end);
+                                            using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, wToken).ConfigureAwait(false))
+                                            {
+                                                if (resp.StatusCode == HttpStatusCode.Forbidden || (int)resp.StatusCode == 410)
+                                                {
+                                                    string refreshed = await RefreshRedirectUrlAsync(rel.DownloadUrl, wToken).ConfigureAwait(false);
+                                                    lock (urlLock) { currentUrl = refreshed; }
+                                                    throw new IOException("Signed CDN URL expired, refreshed.");
+                                                }
+                                                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                                    throw new IOException("Unexpected HTTP status " + (int)resp.StatusCode + " for Range request.");
+
+                                                fs.Seek(start, SeekOrigin.Begin);
+                                                using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                                {
+                                                    while (chunkGot < expectedLen)
+                                                    {
+                                                        wToken.ThrowIfCancellationRequested();
+                                                        int toRead = Math.Min(buf.Length, expectedLen - chunkGot);
+                                                        int n = await netStream.ReadAsync(buf, 0, toRead, wToken).ConfigureAwait(false);
+                                                        if (n <= 0) break;
+                                                        fs.Write(buf, 0, n);
+                                                        chunkGot += n;
+                                                        Interlocked.Add(ref downloaded, n);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (chunkGot == expectedLen)
+                                        {
+                                            fs.Flush();
+                                            chunkOk = true;
+                                            lock (mapLock)
+                                            {
+                                                bitmap[chunkIdx] = 1;
+                                                completedSinceFlush++;
+                                                if (completedSinceFlush >= 4)
+                                                {
+                                                    File.WriteAllBytes(mapPath, bitmap);
+                                                    completedSinceFlush = 0;
+                                                }
+                                            }
+                                            break;
+                                        }
+                                        else
+                                        {
+                                            Interlocked.Add(ref downloaded, -chunkGot);
+                                        }
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        if (chunkGot > 0) Interlocked.Add(ref downloaded, -chunkGot);
+                                        throw;
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        if (chunkGot > 0) Interlocked.Add(ref downloaded, -chunkGot);
+                                        if (retry < 3 && !wToken.IsCancellationRequested)
+                                        {
+                                            retryDelayMs = 500 * (retry + 1);
+                                        }
+                                        else
+                                        {
+                                            int fails = Interlocked.Increment(ref globalFailures);
+                                            if (fails > 8)
+                                            {
+                                                fatalErr = ex;
+                                                doneCts.Cancel();
+                                            }
+                                            else
+                                            {
+                                                queue.Enqueue(chunkIdx);
+                                            }
+                                        }
+                                    }
+                                    if (retryDelayMs > 0)
+                                        await Task.Delay(retryDelayMs, wToken).ConfigureAwait(false);
+                                }
+                                if (!chunkOk && fatalErr != null)
+                                    break;
+                            }
+                        }
+                    }, wToken);
+                }
+
+                Task allWorkers = Task.WhenAll(workerTasks);
+                while (!allWorkers.IsCompleted)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await Task.Delay(350, token).ConfigureAwait(false);
+                    long nowMs = sw.ElapsedMilliseconds;
+                    long curBytes = Math.Min(total, Math.Max(0L, Interlocked.Read(ref downloaded)));
+                    double dt = Math.Max(0.1, (nowMs - lastMs) / 1000.0);
+                    double instMbps = (curBytes - lastBytes) / (1024.0 * 1024.0) / dt;
+                    if (curBytes > lastBytes || dt > 1.0)
+                    {
+                        emaMbps = emaMbps <= 0.01 ? instMbps : (0.35 * instMbps + 0.65 * emaMbps);
+                        lastBytes = curBytes;
+                        lastMs = nowMs;
+                    }
+
+                    int pct = Math.Min(82, Math.Max(1, (int)(82.0 * curBytes / Math.Max(1L, total))));
+                    double dlMb = curBytes / (1024.0 * 1024.0);
+                    double totMb = total / (1024.0 * 1024.0);
+                    string eta = emaMbps > 0.05
+                        ? string.Format(" • ~{0}s left", (int)Math.Ceiling(Math.Max(0.0, totMb - dlMb) / emaMbps))
+                        : "";
+                    SetProgress(pct, string.Format("Downloading ({0}x)... {1:F1} / {2:F1} MB ({3:F1} MB/s){4}",
+                        workers, dlMb, totMb, Math.Max(0.0, emaMbps), eta));
+                }
+
+                try { await allWorkers.ConfigureAwait(false); }
+                catch
+                {
+                    lock (mapLock)
+                    {
+                        try { File.WriteAllBytes(mapPath, bitmap); } catch { }
+                    }
+                    throw;
+                }
+            }
+
+            lock (mapLock)
+            {
+                try { File.WriteAllBytes(mapPath, bitmap); } catch { }
+            }
+
+            if (fatalErr != null)
+                throw new IOException("Parallel download error: " + fatalErr.Message, fatalErr);
+
+            for (int i = 0; i < numChunks; i++)
+            {
+                if (bitmap[i] != 1)
+                    return false;
+            }
+            return true;
+        }
+
+        private static async Task<string> RefreshRedirectUrlAsync(string downloadUrl, CancellationToken token)
+        {
+            using (var h = new HttpClientHandler { AllowAutoRedirect = true, AutomaticDecompression = DecompressionMethods.None })
+            using (var c = new HttpClient(h))
+            {
+                c.Timeout = TimeSpan.FromSeconds(20);
+                c.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                using (var req = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
+                {
+                    req.Headers.Range = new RangeHeaderValue(0, 0);
+                    using (var resp = await c.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    {
+                        resp.EnsureSuccessStatusCode();
+                        if (resp.RequestMessage != null && resp.RequestMessage.RequestUri != null)
+                            return resp.RequestMessage.RequestUri.AbsoluteUri;
+                    }
+                }
+            }
+            return downloadUrl;
+        }
+
+        private async Task DownloadSingleStreamAsync(ReleaseManifest rel, string partPath, CancellationToken token)
         {
             const int maxAttempts = 6;
             Exception lastEx = null;
@@ -1282,7 +1617,7 @@ namespace ElenxOnlineInstaller
                         File.Delete(partPath);
                         existing = 0L;
                     }
-                    if (existing == rel.ExpectedSize)
+                    if (existing == rel.ExpectedSize && rel.ExpectedSize > 0)
                         return;
 
                     var handler = new HttpClientHandler
@@ -1293,7 +1628,7 @@ namespace ElenxOnlineInstaller
                     using (var client = new HttpClient(handler))
                     {
                         client.Timeout = Timeout.InfiniteTimeSpan;
-                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
 
                         var req = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl);
                         if (existing > 0)
@@ -1304,7 +1639,7 @@ namespace ElenxOnlineInstaller
                                 ? string.Format("Resuming download from {0:F1} MB...", existing / (1024.0 * 1024.0))
                                 : "Connecting to GitHub release server...");
 
-                        using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token))
+                        using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                         {
                             if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing == rel.ExpectedSize)
                                 return;
@@ -1322,42 +1657,46 @@ namespace ElenxOnlineInstaller
                             }
 
                             long downloaded = existing;
-                            var sw = Stopwatch.StartNew();
                             long lastSampleBytes = downloaded;
                             long lastSampleMs = 0;
-                            double mbps = 0;
+                            double emaMbps = 0;
 
-                            using (var netStream = await resp.Content.ReadAsStreamAsync())
-                            using (var fs = new FileStream(partPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 262144, true))
+                            await Task.Run(async () =>
                             {
-                                byte[] buf = new byte[131072];
-                                while (true)
+                                var sw = Stopwatch.StartNew();
+                                using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                using (var fs = new FileStream(partPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 524288, false))
                                 {
-                                    token.ThrowIfCancellationRequested();
-                                    int n = await netStream.ReadAsync(buf, 0, buf.Length, token);
-                                    if (n <= 0) break;
-                                    await fs.WriteAsync(buf, 0, n, token);
-                                    downloaded += n;
-
-                                    long nowMs = sw.ElapsedMilliseconds;
-                                    if (nowMs - lastSampleMs >= 350 || downloaded == total)
+                                    byte[] buf = new byte[262144];
+                                    while (true)
                                     {
-                                        double dt = Math.Max(0.05, (nowMs - lastSampleMs) / 1000.0);
-                                        mbps = (downloaded - lastSampleBytes) / (1024.0 * 1024.0) / dt;
-                                        lastSampleMs = nowMs;
-                                        lastSampleBytes = downloaded;
+                                        token.ThrowIfCancellationRequested();
+                                        int n = await netStream.ReadAsync(buf, 0, buf.Length, token).ConfigureAwait(false);
+                                        if (n <= 0) break;
+                                        fs.Write(buf, 0, n);
+                                        downloaded += n;
 
-                                        int pct = Math.Min(82, Math.Max(1, (int)(82.0 * downloaded / Math.Max(1L, total))));
-                                        double dlMb = downloaded / (1024.0 * 1024.0);
-                                        double totMb = total / (1024.0 * 1024.0);
-                                        string eta = mbps > 0.05
-                                            ? string.Format(" • ~{0}s left", (int)Math.Ceiling((totMb - dlMb) / mbps))
-                                            : "";
-                                        SetProgress(pct, string.Format("Downloading... {0:F1} / {1:F1} MB ({2:F1} MB/s){3}", dlMb, totMb, mbps, eta));
+                                        long nowMs = sw.ElapsedMilliseconds;
+                                        if (nowMs - lastSampleMs >= 350 || downloaded == total)
+                                        {
+                                            double dt = Math.Max(0.1, (nowMs - lastSampleMs) / 1000.0);
+                                            double inst = (downloaded - lastSampleBytes) / (1024.0 * 1024.0) / dt;
+                                            emaMbps = emaMbps <= 0.01 ? inst : (0.35 * inst + 0.65 * emaMbps);
+                                            lastSampleMs = nowMs;
+                                            lastSampleBytes = downloaded;
+
+                                            int pct = Math.Min(82, Math.Max(1, (int)(82.0 * downloaded / Math.Max(1L, total))));
+                                            double dlMb = downloaded / (1024.0 * 1024.0);
+                                            double totMb = total / (1024.0 * 1024.0);
+                                            string eta = emaMbps > 0.05
+                                                ? string.Format(" • ~{0}s left", (int)Math.Ceiling(Math.Max(0.0, totMb - dlMb) / emaMbps))
+                                                : "";
+                                            SetProgress(pct, string.Format("Downloading... {0:F1} / {1:F1} MB ({2:F1} MB/s){3}", dlMb, totMb, emaMbps, eta));
+                                        }
                                     }
+                                    fs.Flush();
                                 }
-                                await fs.FlushAsync(token);
-                            }
+                            }, token).ConfigureAwait(false);
 
                             if (downloaded >= total && total > 0)
                                 return;
@@ -1376,7 +1715,7 @@ namespace ElenxOnlineInstaller
                 if (attempt < maxAttempts)
                 {
                     SetProgress(progressBar.Value, string.Format("Connection interrupted, retrying ({0}/{1})...", attempt, maxAttempts));
-                    await Task.Delay(attempt * 1500, token);
+                    await Task.Delay(attempt * 1500, token).ConfigureAwait(false);
                 }
             }
 
