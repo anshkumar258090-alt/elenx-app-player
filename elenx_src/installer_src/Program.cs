@@ -454,8 +454,8 @@ internal class InstallerForm : Form
         int vmRamMb = hostRamMb <= 3500 ? 1536 : (hostRamMb <= 4600 ? 1800 : (hostRamMb <= 8600 ? 3072 : 4096));
         int vmCpus = Math.Clamp(hostThreads <= 2 ? hostThreads : (hostThreads <= 4 ? 3 : 4), 1, 4);
         bool isLowSpec = hostRamMb <= 9000 || hostThreads <= 4;
-        int fbW = isLowSpec ? 1280 : 1600;
-        int fbH = isLowSpec ? 720 : 900;
+        int fbW = 1280;
+        int fbH = 720;
 
         string userGuid = Guid.NewGuid().ToString();
         string installId = Guid.NewGuid().ToString();
@@ -484,7 +484,14 @@ internal class InstallerForm : Form
         SetConf("bst.mem_pcr_enabled", hostRamMb <= 4600 ? "1" : "0");
         SetConf("bst.mem_pcr_pclimit", hostRamMb <= 4600 ? "65" : "80");
         SetConf("bst.mem_swap_enabled", hostRamMb <= 4600 ? "1" : "0");
-        SetConf("bst.prefer_dedicated_gpu", "0");
+        SetConf("bst.prefer_dedicated_gpu", "1");
+        SetConf("bst.enable_gamepad_detection", "0");
+        SetConf("bst.feature.creator_studio", "0");
+        SetConf("bst.feature.live_stream", "0");
+        SetConf("bst.feature.quicklaunch", "0");
+        SetConf("bst.feature.show_cloud_instance", "0");
+        SetConf("bst.launch_store_on_boot", "0");
+        SetConf("bst.usage_stats_interval", "0");
         SetConf("bst.qt_renderer", "Auto");
         SetConf("bst.raw_incompatible_cpu", "0");
         SetConf("bst.microphone_device", "");
@@ -754,6 +761,13 @@ internal class InstallerForm : Form
         RunExe("netsh.exe", $"advfirewall firewall add rule name=\"ElenxWeb\" dir=in action=allow program=\"{Path.Combine(installDir, "BlueStacksAppplayerWeb.exe")}\" enable=yes", ignoreError: true, log: log);
         string forceGpu = Path.Combine(installDir, "HD-ForceGPU.exe");
         if (File.Exists(forceGpu)) RunExe(forceGpu, $"1 \"{installDir}\"", ignoreError: true, log: log, workingDir: installDir);
+        try
+        {
+            using var perfKey = Registry.LocalMachine.CreateSubKey(
+                @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe\PerfOptions", true);
+            perfKey?.SetValue("CpuPriorityClass", 6, RegistryValueKind.DWord);
+        }
+        catch { }
     }
 
     private static void ConfigureHyperVPermissions(string installDir, Action<string>? log)
@@ -1109,6 +1123,7 @@ internal class UninstallForm : Form
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\BlueStacks_nxt", false); } catch { }
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx", false); } catch { }
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\Elenx.Apk", false); } catch { }
+        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe", false); } catch { }
 
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);

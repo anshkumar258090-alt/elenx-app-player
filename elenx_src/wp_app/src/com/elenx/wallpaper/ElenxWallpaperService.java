@@ -2,6 +2,8 @@ package com.elenx.wallpaper;
 
 import android.content.res.AssetFileDescriptor;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;
 import android.view.Surface;
@@ -12,6 +14,7 @@ import java.io.InputStream;
 
 public class ElenxWallpaperService extends WallpaperService {
     private static final String TAG = "ElenxWallpaper";
+    private static final long IDLE_RELEASE_DELAY_MS = 1500L;
 
     @Override
     public Engine onCreateEngine() {
@@ -19,17 +22,30 @@ public class ElenxWallpaperService extends WallpaperService {
     }
 
     private class VideoEngine extends Engine {
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private MediaPlayer player;
         private boolean prepared = false;
         private boolean visible = false;
         private boolean surfaceReady = false;
         private int generation = 0;
 
+        private final Runnable releaseWhenHidden = new Runnable() {
+            @Override
+            public void run() {
+                if (!visible) {
+                    Log.i(TAG, "Releasing wallpaper MediaPlayer while game/app active");
+                    releasePlayer();
+                }
+            }
+        };
+
         @Override
         public void onSurfaceCreated(SurfaceHolder holder) {
             super.onSurfaceCreated(holder);
             surfaceReady = true;
-            startVideo(holder);
+            if (visible) {
+                startVideo(holder);
+            }
         }
 
         @Override
@@ -50,32 +66,40 @@ public class ElenxWallpaperService extends WallpaperService {
         @Override
         public void onVisibilityChanged(boolean isVisible) {
             this.visible = isVisible;
-            if (player == null) {
-                if (isVisible && surfaceReady) {
-                    startVideo(getSurfaceHolder());
-                }
-                return;
-            }
-            if (!prepared) {
-                return;
-            }
-            try {
-                if (isVisible) {
-                    if (!player.isPlaying()) {
-                        player.start();
+            mainHandler.removeCallbacks(releaseWhenHidden);
+            if (isVisible) {
+                if (player == null) {
+                    if (surfaceReady) {
+                        startVideo(getSurfaceHolder());
                     }
-                } else {
-                    if (player.isPlaying()) {
-                        player.pause();
+                    return;
+                }
+                if (prepared) {
+                    try {
+                        if (!player.isPlaying()) {
+                            player.start();
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "onVisibilityChanged resume warning", t);
                     }
                 }
-            } catch (Throwable t) {
-                Log.w(TAG, "onVisibilityChanged warning", t);
+            } else {
+                if (player != null && prepared) {
+                    try {
+                        if (player.isPlaying()) {
+                            player.pause();
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "onVisibilityChanged pause warning", t);
+                    }
+                }
+                mainHandler.postDelayed(releaseWhenHidden, IDLE_RELEASE_DELAY_MS);
             }
         }
 
         @Override
         public void onSurfaceDestroyed(SurfaceHolder holder) {
+            mainHandler.removeCallbacks(releaseWhenHidden);
             surfaceReady = false;
             releasePlayer();
             super.onSurfaceDestroyed(holder);
@@ -83,6 +107,7 @@ public class ElenxWallpaperService extends WallpaperService {
 
         @Override
         public void onDestroy() {
+            mainHandler.removeCallbacks(releaseWhenHidden);
             surfaceReady = false;
             visible = false;
             releasePlayer();
@@ -163,11 +188,12 @@ public class ElenxWallpaperService extends WallpaperService {
                         try {
                             m.setVolume(0f, 0f);
                             m.setLooping(true);
-                            m.start();
-                            Log.i(TAG, "MediaPlayer started, visible=" + visible);
-                            if (!visible) {
-                                m.pause();
+                            if (visible) {
+                                m.start();
+                            } else {
+                                releasePlayer();
                             }
+                            Log.i(TAG, "MediaPlayer prepared, visible=" + visible);
                         } catch (Throwable t) {
                             Log.e(TAG, "Failed to start prepared MediaPlayer", t);
                         }

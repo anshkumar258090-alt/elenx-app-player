@@ -1,6 +1,6 @@
 import os, shutil, subprocess, zipfile
 
-base = r'c:\Users\MAXXXX\Downloads\Clone bluestck\Elenx Emulator\wp_app'
+base = r'C:\Users\MAXXXX\.gemini\antigravity\brain\7b6a2408-93d0-41b5-81e5-3d3d7684d93f\scratch\elenx_build\wp_app'
 bdir = os.path.join(base, 'build')
 classes = os.path.join(bdir, 'classes')
 gen_dir = os.path.join(bdir, 'gen')

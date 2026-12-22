@@ -105,8 +105,15 @@ ud_dst = os.path.join(eng_dst, 'UserData')
 os.makedirs(os.path.join(ud_dst, 'SharedFolder'), exist_ok=True)
 os.makedirs(os.path.join(ud_dst, 'InputMapper', 'UserFiles'), exist_ok=True)
 os.makedirs(os.path.join(ud_dst, 'InputMapper', 'UserScripts'), exist_ok=True)
+keep_im = {
+    'com.dts.freefireth.cfg',
+    'com.dts.freefiremax.cfg',
+    'com.garena.game.ffi.cfg',
+    'com.uncube.launcher3.cfg',
+    'gamepad.db',
+}
 im_src = os.path.join(PD_SRC, 'Engine', 'UserData', 'InputMapper')
-for fn in os.listdir(im_src):
+for fn in sorted(keep_im):
     fp = os.path.join(im_src, fn)
     if os.path.isfile(fp):
         shutil.copy2(fp, os.path.join(ud_dst, 'InputMapper', fn))
@@ -169,7 +176,14 @@ conf_updates = {
     'bst.machine_id': '',
     'bst.mem_pcr_enabled': '0',
     'bst.mem_swap_enabled': '0',
-    'bst.prefer_dedicated_gpu': '0',
+    'bst.prefer_dedicated_gpu': '1',
+    'bst.enable_gamepad_detection': '0',
+    'bst.feature.creator_studio': '0',
+    'bst.feature.live_stream': '0',
+    'bst.feature.quicklaunch': '0',
+    'bst.feature.show_cloud_instance': '0',
+    'bst.launch_store_on_boot': '0',
+    'bst.usage_stats_interval': '0',
     'bst.qt_renderer': 'Auto',
     'bst.raw_incompatible_cpu': '0',
     'bst.microphone_device': '',
@@ -200,6 +214,7 @@ conf_updates = {
     'bst.instance.Pie64.fb_height': '720',
     'bst.instance.Pie64.fb_width': '1280',
     'bst.instance.Pie64.first_boot': '1',
+    'bst.instance.Pie64.game_controls_enabled': '1',
     'bst.instance.Pie64.gl_win_screen': '',
     'bst.instance.Pie64.gl_win_x': '0',
     'bst.instance.Pie64.gl_win_y': '0',
@@ -217,7 +232,13 @@ conf_updates = {
     'bst.instance.Pie64.vulkan_supported': '0',
 }
 for k, v in conf_updates.items():
-    conf = re.sub(rf'^{re.escape(k)}="[^"]*"', f'{k}="{v}"', conf, flags=re.M)
+    pat = rf'^{re.escape(k)}="[^"]*"'
+    if re.search(pat, conf, flags=re.M):
+        conf = re.sub(pat, f'{k}="{v}"', conf, flags=re.M)
+    else:
+        if not conf.endswith('\n'):
+            conf += '\n'
+        conf += f'{k}="{v}"\n'
 open(os.path.join(PD_DST, 'bluestacks.conf'), 'w', encoding='utf-8', newline='\n').write(conf)
 
 # Verify no personal gmail or leaked host hardware strings remain
