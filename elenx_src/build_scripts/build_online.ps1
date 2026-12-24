@@ -5,8 +5,13 @@ $srcDir = Join-Path $elenxSrc 'online_installer_src'
 $assetsDir = Join-Path $elenxSrc 'elenx_assets'
 $outExe = 'c:\Users\MAXXXX\Downloads\Clone bluestck\Elenx_5.22.125.1001_P64_Online_Installer.exe'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$sevenZr = 'C:\Program Files\BlueStacks_nxt\7zr.exe'
+if (!(Test-Path $sevenZr)) {
+    $sevenZr = Join-Path (Split-Path -Parent $repoRoot) 'staged_payload\ProgramFiles\7zr.exe'
+}
 
 if (!(Test-Path $csc)) { throw "Missing .NET 4.x csc.exe at $csc" }
+if (!(Test-Path $sevenZr)) { throw "Missing 7zr.exe at $sevenZr" }
 
 $argsList = @(
     '/nologo',
@@ -18,6 +23,7 @@ $argsList = @(
     "/win32icon:$(Join-Path $assetsDir 'ProductLogo.ico')",
     "/win32manifest:$(Join-Path $srcDir 'app.manifest')",
     "/resource:$(Join-Path $assetsDir 'ProductLogo.png'),ProductLogo.png",
+    "/resource:$sevenZr,7zr.exe",
     '/reference:System.dll',
     '/reference:System.Core.dll',
     '/reference:System.Drawing.dll',

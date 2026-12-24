@@ -13,6 +13,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -20,6 +21,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace ElenxOnlineInstaller
 {
@@ -46,6 +48,9 @@ namespace ElenxOnlineInstaller
         public string DownloadUrl;
         public string ExpectedSha256;
         public long ExpectedSize;
+        public string PayloadSha256;
+        public long PayloadOffset;
+        public long PayloadSize;
     }
 
     internal static class Program
@@ -62,6 +67,11 @@ namespace ElenxOnlineInstaller
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (args != null && args.Length > 0 && string.Equals(args[0], "--uninstall", StringComparison.OrdinalIgnoreCase))
+            {
+                Application.Run(new UninstallForm());
+                return;
+            }
             Application.Run(new OnlineInstallerForm());
         }
     }
@@ -355,8 +365,8 @@ namespace ElenxOnlineInstaller
             btnOk.FlatAppearance.BorderSize = 0;
             btnOk.Click += (s, e) =>
             {
-                InstallDir = txtInst.Text.Trim().TrimEnd('\\');
-                DataDir = txtData.Text.Trim().TrimEnd('\\');
+                InstallDir = InstallEngine.NormalizeDirPath(txtInst.Text);
+                DataDir = InstallEngine.NormalizeDirPath(txtData.Text);
                 if (string.IsNullOrEmpty(InstallDir) || string.IsNullOrEmpty(DataDir))
                 {
                     MessageBox.Show(this, "Both folder paths must be non-empty.", "Elenx", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -717,8 +727,11 @@ namespace ElenxOnlineInstaller
             string tagPill = (liveRelease != null && !string.IsNullOrEmpty(liveRelease.TagName))
                 ? liveRelease.TagName
                 : Config.DefaultTag;
-            string sizePill = (liveRelease != null && liveRelease.ExpectedSize > 0)
-                ? string.Format("Offline Engine ~{0} MB", (long)Math.Round(liveRelease.ExpectedSize / (1024.0 * 1024.0)))
+            long showBytes = (liveRelease != null && liveRelease.PayloadSize > 0)
+                ? liveRelease.PayloadSize
+                : (liveRelease != null ? liveRelease.ExpectedSize : 0L);
+            string sizePill = showBytes > 0
+                ? string.Format("Download ~{0} MB", (long)Math.Round(showBytes / (1024.0 * 1024.0)))
                 : "Latest GitHub Build";
 
             int px = DrawPill(g, 124, 96, tagPill, Color.FromArgb(51, 65, 85), Color.White);
@@ -837,24 +850,25 @@ namespace ElenxOnlineInstaller
             catch { return 0L; }
         }
 
-        private static string ChooseTempExePath(string targetDataDir, string assetName)
+        private static string ChooseTempBaseDir(string targetDataDir, string targetInstallDir, long payloadBytes)
         {
-            string tempDir = Path.Combine(Path.GetTempPath(), "ElenxOnlineSetup");
-            string dataTempDir = Path.Combine(targetDataDir, "_DownloadTemp");
-            long tempFree = GetFreeBytes(Path.GetTempPath());
+            long needOnData = payloadBytes > 0 ? (payloadBytes + 3000L * 1024L * 1024L) : 4000L * 1024L * 1024L;
             long dataFree = GetFreeBytes(targetDataDir);
-            string chosenDir = (dataFree > tempFree && tempFree < 1500L * 1024L * 1024L) ? dataTempDir : tempDir;
-            Directory.CreateDirectory(chosenDir);
-            string safeName = string.IsNullOrEmpty(assetName) ? Config.OfflineExeName : Path.GetFileName(assetName);
-            return Path.Combine(chosenDir, safeName);
+            long tempFree = GetFreeBytes(Path.GetTempPath());
+            string dataTempDir = Path.Combine(targetDataDir, "_ElenxOnlineTmp");
+            string sysTempDir = Path.Combine(Path.GetTempPath(), "ElenxOnlineSetup");
+            // Prefer DataDir's drive whenever it fits or beats TEMP so File.Move of Root.vhd (~2 GB) is instant O(1)
+            string chosen = (dataFree >= needOnData || dataFree >= tempFree) ? dataTempDir : sysTempDir;
+            Directory.CreateDirectory(chosen);
+            return chosen;
         }
 
         private async Task<ReleaseManifest> PrefetchReleaseMetadataAsync()
         {
             try
             {
-                var rel = await ResolveLatestReleaseAsync(CancellationToken.None);
-                if (!IsDisposed && rel != null)
+                var rel = await ResolveLatestReleaseAsync(CancellationToken.None).ConfigureAwait(false);
+                if (!IsDisposed && rel != null && IsHandleCreated)
                 {
                     BeginInvoke((Action)(() =>
                     {
@@ -862,7 +876,8 @@ namespace ElenxOnlineInstaller
                         Invalidate();
                         if (!busy)
                         {
-                            double mb = rel.ExpectedSize > 0 ? (rel.ExpectedSize / (1024.0 * 1024.0)) : 0;
+                            long showSz = rel.PayloadSize > 0 ? rel.PayloadSize : rel.ExpectedSize;
+                            double mb = showSz > 0 ? (showSz / (1024.0 * 1024.0)) : 0;
                             string ver = string.IsNullOrEmpty(rel.TagName) ? "Latest" : rel.TagName.TrimStart('v');
                             lblStatus.Text = mb > 0
                                 ? string.Format("Ready to download & install Elenx {0} (~{1:F0} MB)", ver, mb)
@@ -885,8 +900,28 @@ namespace ElenxOnlineInstaller
 
         private static string ParseSha256FromText(string text, out string parsedName)
         {
+            string pSha;
+            long pOff, pSize;
+            return ParseSha256Manifest(text, out parsedName, out pSha, out pOff, out pSize);
+        }
+
+        private static string ParseSha256Manifest(
+            string text, out string parsedName, out string payloadSha, out long payloadOffset, out long payloadSize)
+        {
             parsedName = null;
+            payloadSha = null;
+            payloadOffset = 0L;
+            payloadSize = 0L;
             if (string.IsNullOrEmpty(text)) return null;
+
+            Match mp = Regex.Match(text, @"payload_sha256=([0-9a-fA-F]{64})\s+offset=(\d+)\s+size=(\d+)", RegexOptions.IgnoreCase);
+            if (mp.Success)
+            {
+                payloadSha = mp.Groups[1].Value.ToLowerInvariant();
+                long.TryParse(mp.Groups[2].Value, out payloadOffset);
+                long.TryParse(mp.Groups[3].Value, out payloadSize);
+            }
+
             Match m = Regex.Match(text.Trim(), @"^([0-9a-fA-F]{64})(?:\s+\*?(.+))?$", RegexOptions.Multiline);
             if (!m.Success) return null;
             if (m.Groups[2].Success)
@@ -967,21 +1002,22 @@ namespace ElenxOnlineInstaller
                                         sha = dg.ToLowerInvariant();
                                 }
 
-                                if (string.IsNullOrEmpty(sha))
+                                string shaUrl = null;
+                                if (shaAssets.ContainsKey(exeName + ".sha256"))
+                                    shaUrl = shaAssets[exeName + ".sha256"];
+                                else
                                 {
-                                    string shaUrl = null;
-                                    if (shaAssets.ContainsKey(exeName + ".sha256"))
-                                        shaUrl = shaAssets[exeName + ".sha256"];
-                                    else
-                                    {
-                                        foreach (string k in shaAssets.Keys) { shaUrl = shaAssets[k]; break; }
-                                    }
-                                    if (!string.IsNullOrEmpty(shaUrl))
-                                    {
-                                        string shaTxt = await client.GetStringAsync(shaUrl).ConfigureAwait(false);
-                                        string unused;
-                                        sha = ParseSha256FromText(shaTxt, out unused);
-                                    }
+                                    foreach (string k in shaAssets.Keys) { shaUrl = shaAssets[k]; break; }
+                                }
+                                string payloadSha = null;
+                                long payloadOff = 0L;
+                                long payloadSz = 0L;
+                                if (!string.IsNullOrEmpty(shaUrl))
+                                {
+                                    string shaTxt = await client.GetStringAsync(shaUrl).ConfigureAwait(false);
+                                    string unused;
+                                    string parsedSha = ParseSha256Manifest(shaTxt, out unused, out payloadSha, out payloadOff, out payloadSz);
+                                    if (string.IsNullOrEmpty(sha)) sha = parsedSha;
                                 }
 
                                 if (!string.IsNullOrEmpty(exeUrl) && exeSize > 0 && IsHexSha256(sha))
@@ -992,7 +1028,10 @@ namespace ElenxOnlineInstaller
                                         AssetName = exeName,
                                         DownloadUrl = exeUrl,
                                         ExpectedSha256 = sha,
-                                        ExpectedSize = exeSize
+                                        ExpectedSize = exeSize,
+                                        PayloadSha256 = payloadSha,
+                                        PayloadOffset = payloadOff,
+                                        PayloadSize = payloadSz
                                     };
                                 }
                             }
@@ -1013,8 +1052,9 @@ namespace ElenxOnlineInstaller
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.0");
 
                     string shaTxt = await client.GetStringAsync(Config.FallbackLatestShaUrl).ConfigureAwait(false);
-                    string parsedName;
-                    string sha = ParseSha256FromText(shaTxt, out parsedName);
+                    string parsedName, payloadSha;
+                    long payloadOff, payloadSz;
+                    string sha = ParseSha256Manifest(shaTxt, out parsedName, out payloadSha, out payloadOff, out payloadSz);
                     string assetName = !string.IsNullOrEmpty(parsedName) ? parsedName : Config.OfflineExeName;
                     string dlUrl = "https://github.com/" + Config.GitHubRepo + "/releases/latest/download/" + assetName;
 
@@ -1041,7 +1081,10 @@ namespace ElenxOnlineInstaller
                             AssetName = assetName,
                             DownloadUrl = dlUrl,
                             ExpectedSha256 = sha,
-                            ExpectedSize = size
+                            ExpectedSize = size,
+                            PayloadSha256 = payloadSha,
+                            PayloadOffset = payloadOff,
+                            PayloadSize = payloadSz
                         };
                     }
                 }
@@ -1071,13 +1114,14 @@ namespace ElenxOnlineInstaller
                 return;
             }
 
-            long needBytes = 4200L * 1024L * 1024L;
+            long estPayload = (liveRelease != null && liveRelease.PayloadSize > 0) ? liveRelease.PayloadSize : 980L * 1024L * 1024L;
+            long needDataBytes = estPayload + 3000L * 1024L * 1024L;
             long dataFree = GetFreeBytes(dataDir);
             long instFree = GetFreeBytes(installDir);
-            if ((dataFree > 0 && dataFree < needBytes) || (instFree > 0 && instFree < 1200L * 1024L * 1024L))
+            if ((dataFree > 0 && dataFree < needDataBytes) || (instFree > 0 && instFree < 900L * 1024L * 1024L))
             {
                 var r = MessageBox.Show(this,
-                    string.Format("Low disk space detected (Data drive free: {0:F2} GB). At least 4.5 GB is recommended.\n\nContinue anyway?", dataFree / (1024.0 * 1024.0 * 1024.0)),
+                    string.Format("Low disk space detected (Data drive free: {0:F2} GB). At least 3.9 GB on the data drive is recommended.\n\nContinue anyway?", dataFree / (1024.0 * 1024.0 * 1024.0)),
                     "Low Disk Space", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (r != DialogResult.Yes) return;
             }
@@ -1090,9 +1134,10 @@ namespace ElenxOnlineInstaller
             btnInstall.Invalidate();
             cts = new CancellationTokenSource();
 
-            string stageExe = null;
-            string partExe = null;
-            string metaExe = null;
+            string workRoot = null;
+            string archivePath = null;
+            string partPath = null;
+            string metaPath = null;
 
             try
             {
@@ -1105,100 +1150,120 @@ namespace ElenxOnlineInstaller
                 if (rel == null)
                     rel = await ResolveLatestReleaseAsync(cts.Token);
 
+                if (rel.PayloadOffset <= 0 || rel.PayloadSize <= 0)
+                {
+                    SetProgress(3, "Reading Elenx package layout...");
+                    await ResolvePayloadRangeAsync(rel, cts.Token);
+                }
+
                 liveRelease = rel;
                 Invalidate();
 
-                stageExe = ChooseTempExePath(dataDir, rel.AssetName);
-                partExe = stageExe + ".part";
-                metaExe = stageExe + ".meta";
+                long dlTargetSize = rel.PayloadSize > 0 ? rel.PayloadSize : rel.ExpectedSize;
+                long dlTargetOffset = (rel.PayloadOffset > 0 && rel.PayloadSize > 0) ? rel.PayloadOffset : 0L;
+                bool isDirect7z = dlTargetOffset > 0 && rel.PayloadSize > 0;
 
-                if (!IsValidCachedPackage(stageExe, rel))
+                workRoot = ChooseTempBaseDir(dataDir, installDir, dlTargetSize);
+                string fileName = isDirect7z ? "payload.7z" : (string.IsNullOrEmpty(rel.AssetName) ? Config.OfflineExeName : Path.GetFileName(rel.AssetName));
+                archivePath = Path.Combine(workRoot, fileName);
+                partPath = archivePath + ".part";
+                metaPath = archivePath + ".meta";
+
+                bool validCached = await Task.Run(() => VerifyDownloadedArtifact(archivePath, rel, isDirect7z)).ConfigureAwait(true);
+                if (!validCached)
                 {
-                    if (File.Exists(stageExe))
+                    if (File.Exists(archivePath))
                     {
-                        try { File.Delete(stageExe); } catch { }
+                        try { File.Delete(archivePath); } catch { }
                     }
 
-                    string expectedMeta = rel.DownloadUrl + "|" + rel.ExpectedSize + "|" + rel.ExpectedSha256;
-                    string mapExe = partExe + ".map";
-                    if (File.Exists(partExe))
+                    string expectedMeta = rel.DownloadUrl + "|" + dlTargetOffset + "|" + dlTargetSize + "|" + (isDirect7z ? (rel.PayloadSha256 ?? "7z") : rel.ExpectedSha256);
+                    string mapPath = partPath + ".map";
+                    if (File.Exists(partPath))
                     {
-                        string oldMeta = File.Exists(metaExe) ? File.ReadAllText(metaExe, Encoding.UTF8).Trim() : "";
+                        string oldMeta = File.Exists(metaPath) ? File.ReadAllText(metaPath, Encoding.UTF8).Trim() : "";
                         if (!string.Equals(oldMeta, expectedMeta, StringComparison.Ordinal))
                         {
-                            try { File.Delete(partExe); } catch { }
-                            try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
+                            try { File.Delete(partPath); } catch { }
+                            try { if (File.Exists(mapPath)) File.Delete(mapPath); } catch { }
                         }
                     }
-                    File.WriteAllText(metaExe, expectedMeta, Encoding.UTF8);
+                    File.WriteAllText(metaPath, expectedMeta, Encoding.UTF8);
 
-                    await DownloadWithResumeAsync(rel, partExe, cts.Token);
-                    SetProgress(84, "Verifying downloaded Elenx package (SHA-256)...");
-                    bool ok = await Task.Run(() => VerifySha256AndTrailer(partExe, rel));
+                    bool downloadedDirect = await DownloadWithResumeAsync(rel, dlTargetOffset, dlTargetSize, partPath, cts.Token);
+                    if (!downloadedDirect)
+                    {
+                        // Non-Range fallback downloaded the full Offline EXE rather than the raw .7z slice
+                        isDirect7z = false;
+                    }
+
+                    SetProgress(66, "Verifying downloaded Elenx package integrity...");
+                    bool ok = await Task.Run(() => VerifyDownloadedArtifact(partPath, rel, isDirect7z));
                     if (!ok)
                     {
-                        try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
-                        try { if (File.Exists(partExe)) File.Delete(partExe); } catch { }
-                        throw new InvalidOperationException("Downloaded file checksum verification failed. Please check your internet connection and retry.");
+                        try { if (File.Exists(mapPath)) File.Delete(mapPath); } catch { }
+                        try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                        throw new InvalidOperationException("Downloaded archive verification failed. Please retry.");
                     }
-                    if (File.Exists(stageExe)) File.Delete(stageExe);
-                    File.Move(partExe, stageExe);
-                    try { if (File.Exists(mapExe)) File.Delete(mapExe); } catch { }
-                    try { if (File.Exists(metaExe)) File.Delete(metaExe); } catch { }
+                    if (File.Exists(archivePath)) File.Delete(archivePath);
+                    File.Move(partPath, archivePath);
+                    try { if (File.Exists(mapPath)) File.Delete(mapPath); } catch { }
+                    try { if (File.Exists(metaPath)) File.Delete(metaPath); } catch { }
                 }
                 else
                 {
-                    SetProgress(84, "Verified cached package, starting installer...");
+                    SetProgress(66, "Verified cached Elenx archive, starting setup...");
                 }
 
+                // Disable cancel once extraction & system installation begins
                 btnInstall.Enabled = false;
                 btnInstall.Text = "Installing...";
                 btnInstall.NormalBg = Color.FromArgb(51, 65, 85);
                 btnInstall.HoverBg = Color.FromArgb(51, 65, 85);
                 btnInstall.Invalidate();
-                SetProgress(88, "Running Elenx App Player setup (please wait)...");
 
-                var argSb = new StringBuilder();
-                argSb.Append("--auto-install ");
-                argSb.AppendFormat("--install-dir \"{0}\" ", installDir);
-                argSb.AppendFormat("--data-dir \"{0}\" ", dataDir);
-                if (!chkShortcut.Checked) argSb.Append("--no-shortcut ");
-                if (!chkLaunch.Checked) argSb.Append("--no-launch ");
+                bool doShortcut = chkShortcut.Checked;
+                bool doLaunch = chkLaunch.Checked;
+                string selfExe = Assembly.GetExecutingAssembly().Location;
 
-                var psi = new ProcessStartInfo(stageExe, argSb.ToString().Trim())
+                await Task.Run(() =>
                 {
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(stageExe)
-                };
+                    InstallEngine.RunInstallFromDownloadedPackage(
+                        archivePath,
+                        isDirect7z,
+                        workRoot,
+                        installDir,
+                        dataDir,
+                        doShortcut,
+                        selfExe,
+                        (pct, msg) => SetProgress(pct, msg));
+                });
 
-                Hide();
-                int setupExit;
-                using (var proc = Process.Start(psi))
-                {
-                    if (proc == null)
-                        throw new InvalidOperationException("Failed to launch downloaded Elenx installer.");
-                    setupExit = await Task.Run(() =>
-                    {
-                        proc.WaitForExit();
-                        return proc.ExitCode;
-                    });
-                }
-
-                if (setupExit != 0)
-                {
-                    Show();
-                    throw new InvalidOperationException("Elenx Setup exited with code " + setupExit + ".");
-                }
-
-                try { File.Delete(stageExe); } catch { }
-                try { if (!string.IsNullOrEmpty(metaExe) && File.Exists(metaExe)) File.Delete(metaExe); } catch { }
                 try
                 {
-                    string d = Path.GetDirectoryName(stageExe);
-                    if (Directory.Exists(d) && Directory.GetFiles(d).Length == 0 && Directory.GetDirectories(d).Length == 0)
-                        Directory.Delete(d);
+                    if (!string.IsNullOrEmpty(workRoot) && Directory.Exists(workRoot))
+                        Directory.Delete(workRoot, true);
                 }
                 catch { }
+
+                SetProgress(100, "Elenx App Player installed successfully!");
+                if (doLaunch)
+                {
+                    string player = Path.Combine(installDir, "HD-Player.exe");
+                    if (File.Exists(player))
+                    {
+                        Process.Start(new ProcessStartInfo(player, "--instance Pie64")
+                        {
+                            UseShellExecute = true,
+                            WorkingDirectory = installDir
+                        });
+                    }
+                }
+                else
+                {
+                    MessageBox.Show(this, "Elenx App Player 5.22.125.1001 P64 installed successfully!",
+                        "Elenx Installed", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
 
                 Close();
             }
@@ -1210,11 +1275,13 @@ namespace ElenxOnlineInstaller
             }
             catch (Exception ex)
             {
-                Show();
                 busy = false;
                 SetProgress(0, "Installation failed.");
                 ResetButton();
-                MessageBox.Show(this, "Could not complete online install:\n" + ex.Message,
+                string logHint = Path.Combine(dataDir, "Logs", "ElenxSetup.log");
+                MessageBox.Show(this,
+                    "Could not complete Elenx installation:\n" + ex.Message +
+                    (File.Exists(logHint) ? ("\n\nDetails saved in:\n" + logHint) : ""),
                     "Elenx Online Installer Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -1233,55 +1300,112 @@ namespace ElenxOnlineInstaller
             btnInstall.Invalidate();
         }
 
-        private static bool IsValidCachedPackage(string path, ReleaseManifest rel)
+        private static async Task ResolvePayloadRangeAsync(ReleaseManifest rel, CancellationToken token)
+        {
+            if (rel == null || rel.ExpectedSize < 24 || string.IsNullOrEmpty(rel.DownloadUrl))
+                return;
+            try
+            {
+                long start = rel.ExpectedSize - 24L;
+                long end = rel.ExpectedSize - 1L;
+                var handler = new HttpClientHandler
+                {
+                    AllowAutoRedirect = true,
+                    AutomaticDecompression = DecompressionMethods.None,
+                    UseProxy = !ShouldBypassProxy(rel.DownloadUrl)
+                };
+                using (var client = new HttpClient(handler))
+                {
+                    client.Timeout = TimeSpan.FromSeconds(25);
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.2");
+                    using (var req = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl))
+                    {
+                        req.Headers.Range = new RangeHeaderValue(start, end);
+                        using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseContentRead, token).ConfigureAwait(false))
+                        {
+                            if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                return;
+                            byte[] footer = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                            if (footer == null || footer.Length != 24)
+                                return;
+                            string magic = Encoding.ASCII.GetString(footer, 0, 8);
+                            long off = BitConverter.ToInt64(footer, 8);
+                            long psz = BitConverter.ToInt64(footer, 16);
+                            if (magic == "ELENX7Z1" && off > 0 && psz > 0 && off + psz + 24 == rel.ExpectedSize)
+                            {
+                                rel.PayloadOffset = off;
+                                rel.PayloadSize = psz;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+        }
+
+        private static bool VerifyDownloadedArtifact(string path, ReleaseManifest rel, bool isDirect7z)
         {
             if (rel == null || !File.Exists(path)) return false;
             try
             {
-                var fi = new FileInfo(path);
-                if (fi.Length != rel.ExpectedSize) return false;
-                return VerifySha256AndTrailer(path, rel);
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (isDirect7z)
+                    {
+                        if (rel.PayloadSize <= 64 || fs.Length != rel.PayloadSize)
+                            return false;
+                        byte[] sig = new byte[6];
+                        int got = fs.Read(sig, 0, 6);
+                        if (got != 6 || sig[0] != 0x37 || sig[1] != 0x7A || sig[2] != 0xBC || sig[3] != 0xAF || sig[4] != 0x27 || sig[5] != 0x1C)
+                            return false;
+                        if (IsHexSha256(rel.PayloadSha256))
+                        {
+                            fs.Seek(0, SeekOrigin.Begin);
+                            return string.Equals(ComputeSha256Hex(fs), rel.PayloadSha256, StringComparison.OrdinalIgnoreCase);
+                        }
+                        return true;
+                    }
+                    else
+                    {
+                        if (fs.Length < 24 || (rel.ExpectedSize > 0 && fs.Length != rel.ExpectedSize))
+                            return false;
+                        fs.Seek(-24, SeekOrigin.End);
+                        byte[] footer = new byte[24];
+                        int r = 0;
+                        while (r < 24)
+                        {
+                            int n = fs.Read(footer, r, 24 - r);
+                            if (n <= 0) return false;
+                            r += n;
+                        }
+                        string magic = Encoding.ASCII.GetString(footer, 0, 8);
+                        long off = BitConverter.ToInt64(footer, 8);
+                        long psz = BitConverter.ToInt64(footer, 16);
+                        if (magic != "ELENX7Z1" || off <= 0 || psz <= 0 || off + psz + 24 != fs.Length)
+                            return false;
+                        fs.Seek(0, SeekOrigin.Begin);
+                        return string.Equals(ComputeSha256Hex(fs), rel.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
             }
             catch { return false; }
         }
 
-        private static bool VerifySha256AndTrailer(string path, ReleaseManifest rel)
+        private static string ComputeSha256Hex(Stream s)
         {
-            if (rel == null || !File.Exists(path)) return false;
-            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var sha = SHA256.Create())
             {
-                if (fs.Length < 24 || (rel.ExpectedSize > 0 && fs.Length != rel.ExpectedSize))
-                    return false;
-
-                fs.Seek(-24, SeekOrigin.End);
-                byte[] footer = new byte[24];
-                int r = 0;
-                while (r < 24)
-                {
-                    int n = fs.Read(footer, r, 24 - r);
-                    if (n <= 0) return false;
-                    r += n;
-                }
-                string magic = Encoding.ASCII.GetString(footer, 0, 8);
-                long off = BitConverter.ToInt64(footer, 8);
-                long psz = BitConverter.ToInt64(footer, 16);
-                if (magic != "ELENX7Z1" || off <= 0 || psz <= 0 || off + psz + 24 != fs.Length)
-                    return false;
-
-                fs.Seek(0, SeekOrigin.Begin);
-                using (var sha = SHA256.Create())
-                {
-                    byte[] hash = sha.ComputeHash(fs);
-                    var sb = new StringBuilder(64);
-                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
-                    return string.Equals(sb.ToString(), rel.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
-                }
+                byte[] hash = sha.ComputeHash(s);
+                var sb = new StringBuilder(64);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
             }
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool DeviceIoControl(
-            Microsoft.Win32.SafeHandles.SafeFileHandle hDevice,
+            SafeFileHandle hDevice,
             uint dwIoControlCode,
             IntPtr lpInBuffer,
             int nInBufferSize,
@@ -1290,26 +1414,48 @@ namespace ElenxOnlineInstaller
             out int lpBytesReturned,
             IntPtr lpOverlapped);
 
-        private async Task DownloadWithResumeAsync(ReleaseManifest rel, string partPath, CancellationToken token)
+        private static bool ShouldBypassProxy(string url)
         {
-            const int maxWorkers = 12;
-            const int chunkSize = 8 * 1024 * 1024; // 8 MB parallel work-stealing segments
+            try
+            {
+                Uri target = new Uri(url);
+                IWebProxy wp = WebRequest.GetSystemWebProxy();
+                if (wp == null) return true;
+                Uri proxyUri = wp.GetProxy(target);
+                return proxyUri == null || (string.Equals(proxyUri.Host, target.Host, StringComparison.OrdinalIgnoreCase) && proxyUri.Port == target.Port);
+            }
+            catch
+            {
+                return true;
+            }
+        }
 
-            SetProgress(1, "Connecting with multi-stream accelerator...");
+        private async Task<bool> DownloadWithResumeAsync(ReleaseManifest rel, long rangeOffset, long targetSize, string partPath, CancellationToken token)
+        {
+            const int maxWorkers = 16;
+            const int chunkSize = 4 * 1024 * 1024; // 4 MB fine-grained work-stealing chunks
+
+            SetProgress(1, "Connecting with 16x multi-stream accelerator...");
 
             string resolvedUrl = rel.DownloadUrl;
-            long total = rel.ExpectedSize;
+            long total = targetSize;
             bool supportsRanges = false;
+            bool bypassProxy = ShouldBypassProxy(rel.DownloadUrl);
 
             try
             {
-                using (var probeHandler = new HttpClientHandler { AllowAutoRedirect = true, AutomaticDecompression = DecompressionMethods.None })
+                using (var probeHandler = new HttpClientHandler
+                {
+                    AllowAutoRedirect = true,
+                    AutomaticDecompression = DecompressionMethods.None,
+                    UseProxy = !bypassProxy
+                })
                 using (var probeClient = new HttpClient(probeHandler))
                 {
                     probeClient.Timeout = TimeSpan.FromSeconds(25);
-                    probeClient.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                    probeClient.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.2");
                     var probeReq = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl);
-                    probeReq.Headers.Range = new RangeHeaderValue(0, 0);
+                    probeReq.Headers.Range = new RangeHeaderValue(rangeOffset, rangeOffset);
                     using (var probeResp = await probeClient.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     {
                         probeResp.EnsureSuccessStatusCode();
@@ -1317,9 +1463,7 @@ namespace ElenxOnlineInstaller
                             resolvedUrl = probeResp.RequestMessage.RequestUri.AbsoluteUri;
                         supportsRanges = probeResp.StatusCode == HttpStatusCode.PartialContent;
                         if (total <= 0 && probeResp.Content.Headers.ContentRange != null && probeResp.Content.Headers.ContentRange.Length.HasValue)
-                            total = probeResp.Content.Headers.ContentRange.Length.Value;
-                        else if (total <= 0 && probeResp.Content.Headers.ContentLength.HasValue && !supportsRanges)
-                            total = probeResp.Content.Headers.ContentLength.Value;
+                            total = probeResp.Content.Headers.ContentRange.Length.Value - rangeOffset;
                     }
                 }
             }
@@ -1331,16 +1475,18 @@ namespace ElenxOnlineInstaller
 
             if (supportsRanges && total > chunkSize)
             {
-                bool parallelDone = await DownloadParallelRangeAsync(rel, resolvedUrl, total, partPath, maxWorkers, chunkSize, token).ConfigureAwait(false);
+                bool parallelDone = await DownloadParallelRangeAsync(
+                    rel, resolvedUrl, rangeOffset, total, partPath, maxWorkers, chunkSize, token).ConfigureAwait(false);
                 if (parallelDone)
-                    return;
+                    return true;
             }
 
             await DownloadSingleStreamAsync(rel, partPath, token).ConfigureAwait(false);
+            return false;
         }
 
         private async Task<bool> DownloadParallelRangeAsync(
-            ReleaseManifest rel, string initialUrl, long total, string partPath, int maxWorkers, int chunkSize, CancellationToken token)
+            ReleaseManifest rel, string initialUrl, long rangeOffset, long total, string partPath, int maxWorkers, int chunkSize, CancellationToken token)
         {
             int numChunks = (int)((total + chunkSize - 1L) / chunkSize);
             string mapPath = partPath + ".map";
@@ -1394,19 +1540,21 @@ namespace ElenxOnlineInstaller
             object urlLock = new object();
             object mapLock = new object();
             int completedSinceFlush = 0;
+            bool bypassProxy = ShouldBypassProxy(initialUrl);
 
             var handler = new HttpClientHandler
             {
                 AllowAutoRedirect = true,
                 AutomaticDecompression = DecompressionMethods.None,
-                MaxConnectionsPerServer = Math.Max(16, workers + 4)
+                MaxConnectionsPerServer = Math.Max(24, workers + 4),
+                UseProxy = !bypassProxy
             };
 
             using (var client = new HttpClient(handler))
             using (var doneCts = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                client.Timeout = TimeSpan.FromMinutes(4);
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                client.Timeout = Timeout.InfiniteTimeSpan; // Stall watchdog below guards each socket cleanly without aborting slow links
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.2");
                 CancellationToken wToken = doneCts.Token;
 
                 var sw = Stopwatch.StartNew();
@@ -1419,18 +1567,20 @@ namespace ElenxOnlineInstaller
                 {
                     workerTasks[w] = Task.Run(async () =>
                     {
-                        byte[] buf = new byte[262144]; // 256 KB read buffer off UI thread
+                        byte[] buf = new byte[262144];
                         using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 262144, false))
                         {
                             int chunkIdx;
                             while (!wToken.IsCancellationRequested && queue.TryDequeue(out chunkIdx))
                             {
-                                long start = (long)chunkIdx * chunkSize;
-                                long end = Math.Min(total - 1L, start + chunkSize - 1L);
-                                int expectedLen = (int)(end - start + 1L);
+                                long localStart = (long)chunkIdx * chunkSize;
+                                long localEnd = Math.Min(total - 1L, localStart + chunkSize - 1L);
+                                int expectedLen = (int)(localEnd - localStart + 1L);
+                                long remoteStart = rangeOffset + localStart;
+                                long remoteEnd = rangeOffset + localEnd;
                                 bool chunkOk = false;
 
-                                for (int retry = 0; retry < 4 && !wToken.IsCancellationRequested; retry++)
+                                for (int retry = 0; retry < 5 && !wToken.IsCancellationRequested; retry++)
                                 {
                                     int chunkGot = 0;
                                     int retryDelayMs = 0;
@@ -1439,32 +1589,36 @@ namespace ElenxOnlineInstaller
                                         string targetUrl;
                                         lock (urlLock) { targetUrl = currentUrl; }
 
-                                        using (var req = new HttpRequestMessage(HttpMethod.Get, targetUrl))
+                                        using (var stallCts = CancellationTokenSource.CreateLinkedTokenSource(wToken))
                                         {
-                                            req.Headers.Range = new RangeHeaderValue(start, end);
-                                            using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, wToken).ConfigureAwait(false))
+                                            stallCts.CancelAfter(30000);
+                                            using (var req = new HttpRequestMessage(HttpMethod.Get, targetUrl))
                                             {
-                                                if (resp.StatusCode == HttpStatusCode.Forbidden || (int)resp.StatusCode == 410)
+                                                req.Headers.Range = new RangeHeaderValue(remoteStart, remoteEnd);
+                                                using (var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, stallCts.Token).ConfigureAwait(false))
                                                 {
-                                                    string refreshed = await RefreshRedirectUrlAsync(rel.DownloadUrl, wToken).ConfigureAwait(false);
-                                                    lock (urlLock) { currentUrl = refreshed; }
-                                                    throw new IOException("Signed CDN URL expired, refreshed.");
-                                                }
-                                                if (resp.StatusCode != HttpStatusCode.PartialContent)
-                                                    throw new IOException("Unexpected HTTP status " + (int)resp.StatusCode + " for Range request.");
-
-                                                fs.Seek(start, SeekOrigin.Begin);
-                                                using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                                                {
-                                                    while (chunkGot < expectedLen)
+                                                    if (resp.StatusCode == HttpStatusCode.Forbidden || (int)resp.StatusCode == 410)
                                                     {
-                                                        wToken.ThrowIfCancellationRequested();
-                                                        int toRead = Math.Min(buf.Length, expectedLen - chunkGot);
-                                                        int n = await netStream.ReadAsync(buf, 0, toRead, wToken).ConfigureAwait(false);
-                                                        if (n <= 0) break;
-                                                        fs.Write(buf, 0, n);
-                                                        chunkGot += n;
-                                                        Interlocked.Add(ref downloaded, n);
+                                                        string refreshed = await RefreshRedirectUrlAsync(rel.DownloadUrl, wToken).ConfigureAwait(false);
+                                                        lock (urlLock) { currentUrl = refreshed; }
+                                                        throw new IOException("Signed CDN URL refreshed.");
+                                                    }
+                                                    if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                                        throw new IOException("Unexpected HTTP status " + (int)resp.StatusCode + " for Range request.");
+
+                                                    fs.Seek(localStart, SeekOrigin.Begin);
+                                                    using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                                    {
+                                                        while (chunkGot < expectedLen)
+                                                        {
+                                                            stallCts.CancelAfter(30000);
+                                                            int toRead = Math.Min(buf.Length, expectedLen - chunkGot);
+                                                            int n = await netStream.ReadAsync(buf, 0, toRead, stallCts.Token).ConfigureAwait(false);
+                                                            if (n <= 0) break;
+                                                            fs.Write(buf, 0, n);
+                                                            chunkGot += n;
+                                                            Interlocked.Add(ref downloaded, n);
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1489,24 +1643,37 @@ namespace ElenxOnlineInstaller
                                         else
                                         {
                                             Interlocked.Add(ref downloaded, -chunkGot);
+                                            retryDelayMs = 400 * (retry + 1);
                                         }
                                     }
-                                    catch (OperationCanceledException)
+                                    catch (OperationCanceledException ex)
                                     {
                                         if (chunkGot > 0) Interlocked.Add(ref downloaded, -chunkGot);
-                                        throw;
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        if (chunkGot > 0) Interlocked.Add(ref downloaded, -chunkGot);
-                                        if (retry < 3 && !wToken.IsCancellationRequested)
+                                        if (wToken.IsCancellationRequested)
+                                            throw;
+                                        // 30s socket stall timeout: treat as transient error and retry cleanly
+                                        if (retry < 4)
                                         {
                                             retryDelayMs = 500 * (retry + 1);
                                         }
                                         else
                                         {
                                             int fails = Interlocked.Increment(ref globalFailures);
-                                            if (fails > 8)
+                                            if (fails > 16) { fatalErr = ex; doneCts.Cancel(); }
+                                            else { queue.Enqueue(chunkIdx); }
+                                        }
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        if (chunkGot > 0) Interlocked.Add(ref downloaded, -chunkGot);
+                                        if (retry < 4 && !wToken.IsCancellationRequested)
+                                        {
+                                            retryDelayMs = 500 * (retry + 1);
+                                        }
+                                        else
+                                        {
+                                            int fails = Interlocked.Increment(ref globalFailures);
+                                            if (fails > 16)
                                             {
                                                 fatalErr = ex;
                                                 doneCts.Cancel();
@@ -1531,7 +1698,7 @@ namespace ElenxOnlineInstaller
                 while (!allWorkers.IsCompleted)
                 {
                     token.ThrowIfCancellationRequested();
-                    await Task.Delay(350, token).ConfigureAwait(false);
+                    await Task.Delay(300, token).ConfigureAwait(false);
                     long nowMs = sw.ElapsedMilliseconds;
                     long curBytes = Math.Min(total, Math.Max(0L, Interlocked.Read(ref downloaded)));
                     double dt = Math.Max(0.1, (nowMs - lastMs) / 1000.0);
@@ -1543,7 +1710,7 @@ namespace ElenxOnlineInstaller
                         lastMs = nowMs;
                     }
 
-                    int pct = Math.Min(82, Math.Max(1, (int)(82.0 * curBytes / Math.Max(1L, total))));
+                    int pct = Math.Min(65, Math.Max(1, (int)(65.0 * curBytes / Math.Max(1L, total))));
                     double dlMb = curBytes / (1024.0 * 1024.0);
                     double totMb = total / (1024.0 * 1024.0);
                     string eta = emaMbps > 0.05
@@ -1582,11 +1749,12 @@ namespace ElenxOnlineInstaller
 
         private static async Task<string> RefreshRedirectUrlAsync(string downloadUrl, CancellationToken token)
         {
-            using (var h = new HttpClientHandler { AllowAutoRedirect = true, AutomaticDecompression = DecompressionMethods.None })
+            bool bypassProxy = ShouldBypassProxy(downloadUrl);
+            using (var h = new HttpClientHandler { AllowAutoRedirect = true, AutomaticDecompression = DecompressionMethods.None, UseProxy = !bypassProxy })
             using (var c = new HttpClient(h))
             {
-                c.Timeout = TimeSpan.FromSeconds(20);
-                c.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                c.Timeout = TimeSpan.FromSeconds(25);
+                c.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.2");
                 using (var req = new HttpRequestMessage(HttpMethod.Get, downloadUrl))
                 {
                     req.Headers.Range = new RangeHeaderValue(0, 0);
@@ -1605,6 +1773,7 @@ namespace ElenxOnlineInstaller
         {
             const int maxAttempts = 6;
             Exception lastEx = null;
+            bool bypassProxy = ShouldBypassProxy(rel.DownloadUrl);
 
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
@@ -1612,7 +1781,7 @@ namespace ElenxOnlineInstaller
                 try
                 {
                     long existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0L;
-                    if (existing > rel.ExpectedSize)
+                    if (existing > rel.ExpectedSize && rel.ExpectedSize > 0)
                     {
                         File.Delete(partPath);
                         existing = 0L;
@@ -1623,18 +1792,19 @@ namespace ElenxOnlineInstaller
                     var handler = new HttpClientHandler
                     {
                         AllowAutoRedirect = true,
-                        AutomaticDecompression = DecompressionMethods.None
+                        AutomaticDecompression = DecompressionMethods.None,
+                        UseProxy = !bypassProxy
                     };
                     using (var client = new HttpClient(handler))
                     {
                         client.Timeout = Timeout.InfiniteTimeSpan;
-                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.1");
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("ElenxOnlineInstaller/2.2");
 
                         var req = new HttpRequestMessage(HttpMethod.Get, rel.DownloadUrl);
                         if (existing > 0)
                             req.Headers.Range = new RangeHeaderValue(existing, null);
 
-                        SetProgress((int)(82.0 * existing / Math.Max(1L, rel.ExpectedSize)),
+                        SetProgress((int)(65.0 * existing / Math.Max(1L, rel.ExpectedSize)),
                             existing > 0
                                 ? string.Format("Resuming download from {0:F1} MB...", existing / (1024.0 * 1024.0))
                                 : "Connecting to GitHub release server...");
@@ -1685,7 +1855,7 @@ namespace ElenxOnlineInstaller
                                             lastSampleMs = nowMs;
                                             lastSampleBytes = downloaded;
 
-                                            int pct = Math.Min(82, Math.Max(1, (int)(82.0 * downloaded / Math.Max(1L, total))));
+                                            int pct = Math.Min(65, Math.Max(1, (int)(65.0 * downloaded / Math.Max(1L, total))));
                                             double dlMb = downloaded / (1024.0 * 1024.0);
                                             double totMb = total / (1024.0 * 1024.0);
                                             string eta = emaMbps > 0.05
@@ -1720,6 +1890,1027 @@ namespace ElenxOnlineInstaller
             }
 
             throw new Exception("Download failed after multiple attempts: " + (lastEx != null ? lastEx.Message : "Unknown network error"));
+        }
+    }
+
+    internal static class InstallEngine
+    {
+        private const int PF_XMMI64_INSTRUCTIONS_AVAILABLE = 10;
+        private const int PF_SSSE3_INSTRUCTIONS_AVAILABLE = 36;
+        private const int PF_SSE4_1_INSTRUCTIONS_AVAILABLE = 37;
+        private const uint MOVEFILE_DELAY_UNTIL_REBOOT = 0x00000004;
+
+        [DllImport("kernel32.dll")]
+        private static extern bool IsProcessorFeaturePresent(int processorFeature);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool MoveFileExW(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        [DllImport("WinHvPlatform.dll")]
+        private static extern int WHvGetCapability(int capabilityCode, out int capabilityBuffer, int capabilityBufferSizeInBytes, out int writtenSizeInBytes);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SERVICE_STATUS
+        {
+            public uint dwServiceType;
+            public uint dwCurrentState;
+            public uint dwControlsAccepted;
+            public uint dwWin32ExitCode;
+            public uint dwServiceSpecificExitCode;
+            public uint dwCheckPoint;
+            public uint dwWaitHint;
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr OpenSCManagerW(string lpMachineName, string lpDatabaseName, uint dwDesiredAccess);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr OpenServiceW(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateServiceW(
+            IntPtr hSCManager, string lpServiceName, string lpDisplayName,
+            uint dwDesiredAccess, uint dwServiceType, uint dwStartType, uint dwErrorControl,
+            string lpBinaryPathName, string lpLoadOrderGroup, IntPtr lpdwTagId,
+            string lpDependencies, string lpServiceStartName, string lpPassword);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool ChangeServiceConfigW(
+            IntPtr hService, uint dwServiceType, uint dwStartType, uint dwErrorControl,
+            string lpBinaryPathName, string lpLoadOrderGroup, IntPtr lpdwTagId,
+            string lpDependencies, string lpServiceStartName, string lpPassword, string lpDisplayName);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool StartServiceW(IntPtr hService, uint dwNumServiceArgs, IntPtr lpServiceArgVectors);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool ControlService(IntPtr hService, uint dwControl, out SERVICE_STATUS lpServiceStatus);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool QueryServiceStatus(IntPtr hService, out SERVICE_STATUS lpServiceStatus);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool CloseServiceHandle(IntPtr hSCObject);
+
+        public static string NormalizeDirPath(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string p = raw.Trim();
+            if (p.Length == 2 && p[1] == ':') return p + "\\";
+            if (p.Length == 3 && p[1] == ':' && p[2] == '\\') return p;
+            return p.TrimEnd('\\');
+        }
+
+        private static void ExtractEmbeddedResource(string name, string outPath)
+        {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+            {
+                if (s == null)
+                    throw new InvalidOperationException("Missing embedded installer resource: " + name);
+                using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
+                {
+                    s.CopyTo(fs);
+                }
+            }
+        }
+
+        private static string ExtractArchiveFromBundledExe(string exePath, string outArchivePath)
+        {
+            using (var src = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (src.Length < 24) throw new InvalidDataException("Downloaded package is too small.");
+                src.Seek(-24, SeekOrigin.End);
+                byte[] footer = new byte[24];
+                int r = 0;
+                while (r < 24)
+                {
+                    int n = src.Read(footer, r, 24 - r);
+                    if (n <= 0) throw new EndOfStreamException("Unexpected end of package.");
+                    r += n;
+                }
+                string magic = Encoding.ASCII.GetString(footer, 0, 8);
+                long offset = BitConverter.ToInt64(footer, 8);
+                long size = BitConverter.ToInt64(footer, 16);
+                if (magic != "ELENX7Z1" || offset <= 0 || size <= 0 || offset + size + 24 != src.Length)
+                    throw new InvalidDataException("Invalid ELENX7Z1 package footer.");
+
+                src.Seek(offset, SeekOrigin.Begin);
+                using (var dst = new FileStream(outArchivePath, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] buf = new byte[4 * 1024 * 1024];
+                    long rem = size;
+                    while (rem > 0)
+                    {
+                        int toRead = (int)Math.Min(buf.Length, rem);
+                        int got = src.Read(buf, 0, toRead);
+                        if (got <= 0) break;
+                        dst.Write(buf, 0, got);
+                        rem -= got;
+                    }
+                }
+            }
+            return outArchivePath;
+        }
+
+        public static void RunInstallFromDownloadedPackage(
+            string downloadedPath,
+            bool isDirect7z,
+            string tempDir,
+            string installDir,
+            string dataDir,
+            bool createShortcut,
+            string selfExePath,
+            Action<int, string> reportProgress)
+        {
+            reportProgress(67, "Preparing installer extraction engine...");
+            StopEmulatorProcesses();
+            StopServiceIfExists("BlueStacksDrv_nxt", null);
+
+            string sevenZr = Path.Combine(tempDir, "7zr.exe");
+            ExtractEmbeddedResource("7zr.exe", sevenZr);
+
+            string archivePath = downloadedPath;
+            if (!isDirect7z)
+            {
+                reportProgress(68, "Unpacking offline archive...");
+                archivePath = Path.Combine(tempDir, "payload.7z");
+                ExtractArchiveFromBundledExe(downloadedPath, archivePath);
+                try { File.Delete(downloadedPath); } catch { }
+            }
+
+            string stageExtract = Path.Combine(tempDir, "extracted");
+            Directory.CreateDirectory(stageExtract);
+            reportProgress(69, "Extracting Elenx engine & Pie64 image (please wait)...");
+
+            var psi = new ProcessStartInfo(sevenZr, string.Format("x \"{0}\" -o\"{1}\" -y -bsp1", archivePath, stageExtract))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                WorkingDirectory = tempDir
+            };
+
+            string sevenErr = "";
+            using (var proc = Process.Start(psi))
+            {
+                if (proc == null)
+                    throw new InvalidOperationException("Could not start embedded 7zr extraction engine.");
+
+                var errTask = Task.Run(() => proc.StandardError.ReadToEnd());
+                string line;
+                while ((line = proc.StandardOutput.ReadLine()) != null)
+                {
+                    Match m = Regex.Match(line, @"(\d+)%");
+                    int p;
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out p))
+                    {
+                        reportProgress(69 + (int)(p * 0.19), string.Format("Extracting Elenx files... ({0}%)", p));
+                    }
+                }
+                proc.WaitForExit();
+                sevenErr = errTask.GetAwaiter().GetResult();
+                if (proc.ExitCode != 0)
+                    throw new InvalidOperationException("7zr extraction failed (exit " + proc.ExitCode + "): " + sevenErr);
+            }
+
+            // Free compressed archive space immediately before moving/copying files
+            try { if (File.Exists(archivePath)) File.Delete(archivePath); } catch { }
+
+            reportProgress(89, "Installing Elenx program and Pie64 engine files...");
+            string pfSrc = Path.Combine(stageExtract, "ProgramFiles");
+            string pdSrc = Path.Combine(stageExtract, "ProgramData");
+            if (!Directory.Exists(pfSrc) || !Directory.Exists(pdSrc))
+                throw new DirectoryNotFoundException("Extracted archive is missing ProgramFiles or ProgramData folders.");
+
+            Directory.CreateDirectory(installDir);
+            Directory.CreateDirectory(dataDir);
+            MoveOrCopyDirectory(pfSrc, installDir);
+            MoveOrCopyDirectory(pdSrc, dataDir);
+
+            string logDirInit = Path.Combine(dataDir, "Logs");
+            Directory.CreateDirectory(logDirInit);
+            string setupLogPath = Path.Combine(logDirInit, "ElenxSetup.log");
+            Action<string> Log = (string ln) =>
+            {
+                try { File.AppendAllText(setupLogPath, string.Format("[{0:yyyy-MM-dd HH:mm:ss}] {1}{2}", DateTime.Now, ln, Environment.NewLine), Encoding.UTF8); } catch { }
+            };
+            Log(string.Format("Elenx Online Installer 5.22.125.1001 P64 in-process setup start installDir={0} dataDir={1}", installDir, dataDir));
+
+            RunExe("icacls.exe", string.Format("\"{0}\" /grant *S-1-1-0:(OI)(CI)F /T /Q", dataDir), true, Log, null);
+
+            string pfRoot = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd('\\');
+            if (installDir.StartsWith(pfRoot, StringComparison.OrdinalIgnoreCase))
+                RunExe("icacls.exe", string.Format("\"{0}\" /reset /T /Q", installDir), true, Log, null);
+            else
+                RunExe("icacls.exe", string.Format("\"{0}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /Q", installDir), true, Log, null);
+
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            foreach (string appCache in new[] { "HD-Player", "HD-MultiInstanceManager" })
+            {
+                string qmlCache = Path.Combine(localAppData, appCache, "cache", "qmlcache");
+                try { if (Directory.Exists(qmlCache)) Directory.Delete(qmlCache, true); } catch { }
+            }
+
+            string engineDir = Path.Combine(dataDir, "Engine");
+            string pieDir = Path.Combine(engineDir, "Pie64");
+            string userDataDir = Path.Combine(engineDir, "UserData");
+            Directory.CreateDirectory(Path.Combine(userDataDir, "SharedFolder"));
+            Directory.CreateDirectory(Path.Combine(userDataDir, "InputMapper", "UserFiles"));
+            Directory.CreateDirectory(Path.Combine(userDataDir, "InputMapper", "UserScripts"));
+
+            string dataVhdx = Path.Combine(pieDir, "Data.vhdx");
+            string dataOrig = Path.Combine(pieDir, "Data_orig.vhdx");
+            if (!File.Exists(dataVhdx) && File.Exists(dataOrig))
+                File.Copy(dataOrig, dataVhdx, false);
+
+            reportProgress(92, "Probing GPU/CPU capabilities...");
+            bool sse4Supported, ssse3Supported;
+            DetectCpuCapabilities(installDir, Log, out sse4Supported, out ssse3Supported);
+            string selectedRenderer = DetectBestRenderer(installDir, Log);
+
+            long hostRamMb = GetTotalPhysicalMemoryMb();
+            int hostThreads = Math.Max(1, Environment.ProcessorCount);
+            int vmRamMb = hostRamMb <= 3500 ? 1536 : (hostRamMb <= 4600 ? 1800 : (hostRamMb <= 8600 ? 3072 : 4096));
+            int vmCpus = Math.Max(1, Math.Min(4, hostThreads <= 2 ? hostThreads : (hostThreads <= 4 ? 3 : 4)));
+            int fbW = 1280;
+            int fbH = 720;
+
+            string userGuid = Guid.NewGuid().ToString();
+            string installId = Guid.NewGuid().ToString();
+            string androidId = Guid.NewGuid().ToString("N").Substring(0, 16);
+            string vmUuid = Guid.NewGuid().ToString();
+            var utf8NoBom = new UTF8Encoding(false);
+
+            string confPath = Path.Combine(dataDir, "bluestacks.conf");
+            string conf = File.ReadAllText(confPath, Encoding.UTF8);
+            Action<string, string> SetConf = (string key, string val) =>
+            {
+                string pat = string.Format("^{0}=\"[^\"]*\"", Regex.Escape(key));
+                if (Regex.IsMatch(conf, pat, RegexOptions.Multiline))
+                    conf = Regex.Replace(conf, pat, string.Format("{0}=\"{1}\"", key, val), RegexOptions.Multiline);
+                else
+                    conf = conf.TrimEnd('\r', '\n') + string.Format("\n{0}=\"{1}\"\n", key, val);
+            };
+            SetConf("bst.guid", userGuid);
+            SetConf("bst.machine_id", userGuid);
+            SetConf("bst.version_machine_id", Guid.NewGuid().ToString());
+            SetConf("bst.launcher_guid", Guid.NewGuid().ToString());
+            SetConf("bst.install_id", installId);
+            SetConf("bst.install_date", DateTime.Now.ToString("MM/dd/yyyy"));
+            SetConf("bst.system_ram", hostRamMb.ToString());
+            SetConf("bst.mem_pcr_enabled", hostRamMb <= 4600 ? "1" : "0");
+            SetConf("bst.mem_pcr_pclimit", hostRamMb <= 4600 ? "65" : "80");
+            SetConf("bst.mem_swap_enabled", hostRamMb <= 4600 ? "1" : "0");
+            SetConf("bst.prefer_dedicated_gpu", "1");
+            SetConf("bst.enable_gamepad_detection", "0");
+            SetConf("bst.feature.creator_studio", "0");
+            SetConf("bst.feature.live_stream", "0");
+            SetConf("bst.feature.quicklaunch", "0");
+            SetConf("bst.feature.show_cloud_instance", "0");
+            SetConf("bst.launch_store_on_boot", "0");
+            SetConf("bst.usage_stats_interval", "0");
+            SetConf("bst.qt_renderer", "Auto");
+            SetConf("bst.raw_incompatible_cpu", "0");
+            SetConf("bst.microphone_device", "");
+            SetConf("bst.status.hypervisor", "");
+            SetConf("bst.status.raw_mode", "0");
+            SetConf("bst.status.sse4_available", sse4Supported ? "1" : "0");
+            SetConf("bst.status.ssse3_available", ssse3Supported ? "1" : "0");
+            SetConf("bst.instance.Pie64.cpus", vmCpus.ToString());
+            SetConf("bst.instance.Pie64.ram", vmRamMb.ToString());
+            SetConf("bst.instance.Pie64.fb_width", fbW.ToString());
+            SetConf("bst.instance.Pie64.fb_height", fbH.ToString());
+            SetConf("bst.instance.Pie64.dpi", "240");
+            SetConf("bst.instance.Pie64.max_fps", "400");
+            SetConf("bst.instance.Pie64.enable_high_fps", "1");
+            SetConf("bst.instance.Pie64.enable_vsync", "0");
+            SetConf("bst.instance.Pie64.graphics_renderer", selectedRenderer);
+            SetConf("bst.instance.Pie64.astc_decoding_mode", "software");
+            SetConf("bst.instance.Pie64.vulkan_supported", "0");
+            SetConf("bst.instance.Pie64.boot_duration", "-1");
+            SetConf("bst.instance.Pie64.camera_backend", "qt");
+            SetConf("bst.instance.Pie64.camera_device", "Windows default");
+            SetConf("bst.instance.Pie64.gl_win_screen", "");
+            SetConf("bst.instance.Pie64.gl_win_x", "0");
+            SetConf("bst.instance.Pie64.gl_win_y", "0");
+            SetConf("bst.instance.Pie64.gl_win_height", "-1");
+            SetConf("bst.instance.Pie64.android_google_ad_id", Guid.NewGuid().ToString());
+            SetConf("bst.instance.Pie64.android_id", androidId);
+            File.WriteAllText(confPath, conf, utf8NoBom);
+            Log(string.Format("Configured bluestacks.conf: ram={0} cpus={1} renderer={2} sse4={3} ssse3={4}",
+                vmRamMb, vmCpus, selectedRenderer, sse4Supported, ssse3Supported));
+
+            reportProgress(94, "Configuring registry and hypervisor driver...");
+            string vmmgr = Path.Combine(installDir, "BstkVMMgr.exe");
+            string bstkOut = Path.Combine(pieDir, "Pie64.bstk");
+
+            WriteRegistryAndFileAssocs(installDir, dataDir, userGuid, selfExePath, Log);
+            InstallHypervisorDriver(installDir, Log);
+            ConfigureHyperVPermissions(installDir, Log);
+
+            reportProgress(96, "Registering Elenx COM services and Pie64 VM...");
+            RegisterComComponents(installDir, Log);
+
+            string fastbootUuid = SetHddUuid(vmmgr, Path.Combine(pieDir, "fastboot.vdi"), Log) ?? "20131fc8-e33c-43ec-bb32-24b184a349f7";
+            string rootUuid = SetHddUuid(vmmgr, Path.Combine(pieDir, "Root.vhd"), Log) ?? "8e0166f0-8566-4448-a32b-b7142ff58539";
+            string dataUuid = SetHddUuid(vmmgr, dataVhdx, Log) ?? "52439b89-88eb-4dfa-92c0-1f7bdc85fc0f";
+            if (File.Exists(dataOrig)) SetHddUuid(vmmgr, dataOrig, Log);
+
+            string bstkIn = Path.Combine(pieDir, "Android.bstk.in");
+            string bstkXml = File.ReadAllText(bstkIn, Encoding.UTF8)
+                .Replace("{4e276be3-7cd1-41c4-9ae6-979f164c42ba}", "{" + vmUuid + "}")
+                .Replace("{20131fc8-e33c-43ec-bb32-24b184a349f7}", "{" + fastbootUuid + "}")
+                .Replace("{8e0166f0-8566-4448-a32b-b7142ff58539}", "{" + rootUuid + "}")
+                .Replace("{52439b89-88eb-4dfa-92c0-1f7bdc85fc0f}", "{" + dataUuid + "}")
+                .Replace("<CPU count=\"2\"", string.Format("<CPU count=\"{0}\"", vmCpus))
+                .Replace("@@HD_VDES_SERVICE_DLL_PATH@@", Path.Combine(installDir, "HD-Vdes-Service.dll"))
+                .Replace("@@BST_VM_MEMORY_SIZE@@", vmRamMb.ToString());
+            File.WriteAllText(bstkOut, bstkXml, utf8NoBom);
+            File.WriteAllText(bstkOut + "-prev", bstkXml, utf8NoBom);
+
+            string mgrDir = Path.Combine(engineDir, "Manager");
+            Directory.CreateDirectory(mgrDir);
+            string globalIn = Path.Combine(mgrDir, "BstkGlobal.xml.in");
+            string globalOut = Path.Combine(mgrDir, "BstkGlobal.xml");
+            string globalXml = File.ReadAllText(globalIn, Encoding.UTF8)
+                .Replace("<MachineRegistry>", string.Format("<MachineRegistry>\n      <MachineEntry uuid=\"{{{0}}}\" src=\"{1}\"/>", vmUuid, bstkOut));
+            File.WriteAllText(globalOut, globalXml, utf8NoBom);
+
+            VerifyVmRegistrationAndFinalize(installDir, dataDir, vmmgr, Log);
+
+            if (createShortcut)
+            {
+                reportProgress(98, "Creating Desktop & Start Menu shortcuts...");
+                CreateShortcuts(installDir);
+            }
+            Log("Elenx installation finished cleanly.");
+        }
+
+        private static string SetHddUuid(string vmmgr, string diskPath, Action<string> log)
+        {
+            if (!File.Exists(diskPath)) return null;
+            int code;
+            string outStr;
+            RunExeWithOutput(vmmgr, string.Format("internalcommands sethduuid \"{0}\"", diskPath), Path.GetDirectoryName(vmmgr), log, out code, out outStr);
+            Match m = Regex.Match(outStr, @"([0-9a-fA-F-]{36})");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        private static void DetectCpuCapabilities(string installDir, Action<string> log, out bool sse4, out bool ssse3)
+        {
+            sse4 = false;
+            ssse3 = false;
+            try
+            {
+                sse4 = IsProcessorFeaturePresent(PF_SSE4_1_INSTRUCTIONS_AVAILABLE);
+                ssse3 = IsProcessorFeaturePresent(PF_SSSE3_INSTRUCTIONS_AVAILABLE) || IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE);
+            }
+            catch { }
+            string exe = Path.Combine(installDir, "HD-CheckCpu.exe");
+            if (File.Exists(exe))
+            {
+                int e4, e3;
+                string o4, o3;
+                RunExeWithOutput(exe, "--cmd checkSSE4", installDir, log, out e4, out o4);
+                RunExeWithOutput(exe, "--cmd checkSSE3", installDir, log, out e3, out o3);
+                if (e4 == 1) sse4 = true;
+                if (e3 == 1 || sse4) ssse3 = true;
+            }
+            if (log != null) log(string.Format("CPU check: SSE4={0} SSSE3={1}", sse4, ssse3));
+        }
+
+        private static string DetectBestRenderer(string installDir, Action<string> log)
+        {
+            string glCheck = Path.Combine(installDir, "HD-GLCheck.exe");
+            if (!File.Exists(glCheck)) return "gl";
+            int code;
+            string output;
+            RunExeWithOutput(glCheck, "1 2", installDir, log, out code, out output);
+            if (code == 0) return "gl";
+            RunExeWithOutput(glCheck, "4 2", installDir, log, out code, out output);
+            if (code == 0) return "dx";
+            RunExeWithOutput(glCheck, "2 2", installDir, log, out code, out output);
+            return code == 0 ? "dx" : "gl";
+        }
+
+        private static long GetTotalPhysicalMemoryMb()
+        {
+            try
+            {
+                var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+                if (GlobalMemoryStatusEx(ref mem))
+                    return (long)(mem.ullTotalPhys / (1024UL * 1024UL));
+            }
+            catch { }
+            return 8192;
+        }
+
+        private static bool IsHyperVPresent()
+        {
+            try
+            {
+                int present, written;
+                if (WHvGetCapability(0, out present, sizeof(int), out written) == 0 && present != 0)
+                    return true;
+            }
+            catch { }
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\hvboot"))
+                {
+                    if (k != null)
+                    {
+                        object v = k.GetValue("Start");
+                        if (v is int && (int)v == 0) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void WriteRegistryAndFileAssocs(string installDir, string dataDir, string userGuid, string selfExePath, Action<string> log)
+        {
+            string logDir = Path.Combine(dataDir, "Logs") + "\\";
+            string engineDir = Path.Combine(dataDir, "Engine") + "\\";
+            Directory.CreateDirectory(logDir);
+
+            using (var k = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\BlueStacks_nxt"))
+            {
+                k.SetValue("InstallDir", installDir + "\\");
+                k.SetValue("DataDir", engineDir);
+                k.SetValue("LogDir", logDir);
+                k.SetValue("UserDefinedDir", dataDir);
+                k.SetValue("USER_GUID", userGuid);
+                k.SetValue("IsUpgrade", 0, RegistryValueKind.DWord);
+                k.SetValue("Version", "5.22.125.1001");
+                k.SetValue("CampaignJson", "");
+            }
+
+            string exeSelf = Path.Combine(installDir, "ElenxUninstaller.exe");
+            CopyUninstallerSafely(selfExePath, exeSelf, log);
+
+            using (var uk = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx"))
+            {
+                uk.SetValue("DisplayName", "Elenx App Player");
+                uk.SetValue("DisplayVersion", "5.22.125.1001");
+                uk.SetValue("Publisher", "Elenx");
+                uk.SetValue("InstallLocation", installDir);
+                uk.SetValue("DisplayIcon", Path.Combine(installDir, "ProductLogo.ico"));
+                uk.SetValue("UninstallString", string.Format("\"{0}\" --uninstall", exeSelf));
+                uk.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                uk.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            }
+
+            using (var ak = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Classes\.apk"))
+                ak.SetValue("", "Elenx.Apk");
+            using (var ek = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Classes\Elenx.Apk"))
+            {
+                ek.SetValue("", "Elenx Android Package");
+                using (var di = ek.CreateSubKey("DefaultIcon"))
+                    di.SetValue("", Path.Combine(installDir, "ProductLogo.ico"));
+                using (var cmd = ek.CreateSubKey(@"shell\open\command"))
+                    cmd.SetValue("", string.Format("\"{0}\" --instance Pie64 --cmd installApk --filepath \"%1\"", Path.Combine(installDir, "HD-Player.exe")));
+            }
+
+            RunExe("netsh.exe", "advfirewall firewall delete rule name=\"Elenx App Player\"", true, log, null);
+            RunExe("netsh.exe", string.Format("advfirewall firewall add rule name=\"Elenx App Player\" dir=in action=allow program=\"{0}\" enable=yes", Path.Combine(installDir, "HD-Player.exe")), true, log, null);
+            RunExe("netsh.exe", "advfirewall firewall delete rule name=\"ElenxWeb\"", true, log, null);
+            RunExe("netsh.exe", string.Format("advfirewall firewall add rule name=\"ElenxWeb\" dir=in action=allow program=\"{0}\" enable=yes", Path.Combine(installDir, "BlueStacksAppplayerWeb.exe")), true, log, null);
+            string forceGpu = Path.Combine(installDir, "HD-ForceGPU.exe");
+            if (File.Exists(forceGpu)) RunExe(forceGpu, string.Format("1 \"{0}\"", installDir), true, log, installDir);
+
+            try
+            {
+                using (var perfKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe\PerfOptions", true))
+                {
+                    if (perfKey != null) perfKey.SetValue("CpuPriorityClass", 6, RegistryValueKind.DWord);
+                }
+            }
+            catch { }
+        }
+
+        private static void CopyUninstallerSafely(string srcExe, string dstExe, Action<string> log)
+        {
+            if (string.IsNullOrEmpty(srcExe) || !File.Exists(srcExe)) return;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    File.Copy(srcExe, dstExe, true);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (File.Exists(dstExe))
+                    {
+                        try
+                        {
+                            string old = dstExe + ".old";
+                            if (File.Exists(old)) File.Delete(old);
+                            File.Move(dstExe, old);
+                            MoveFileExW(old, null, MOVEFILE_DELAY_UNTIL_REBOOT);
+                            File.Copy(srcExe, dstExe, true);
+                            return;
+                        }
+                        catch { }
+                    }
+                    if (attempt == 2 && log != null) log("Warning writing ElenxUninstaller.exe: " + ex.Message);
+                    Thread.Sleep(250);
+                }
+            }
+        }
+
+        private static void ConfigureHyperVPermissions(string installDir, Action<string> log)
+        {
+            if (!IsHyperVPresent()) return;
+            string hvutl = Path.Combine(installDir, "HD-Hvutl.exe");
+            if (!File.Exists(hvutl)) return;
+            WindowsIdentity id = WindowsIdentity.GetCurrent();
+            string curSid = (id != null && id.User != null) ? id.User.Value : null;
+            if (!string.IsNullOrEmpty(curSid))
+                RunExe(hvutl, string.Format("--cmd addToHyperVAdmin --sid {0}", curSid), true, log, installDir);
+        }
+
+        private static void InstallHypervisorDriver(string installDir, Action<string> log)
+        {
+            const uint SC_MANAGER_ALL_ACCESS = 0xF003F;
+            const uint SERVICE_ALL_ACCESS = 0xF01FF;
+            const uint SERVICE_KERNEL_DRIVER = 1;
+            const uint SERVICE_AUTO_START = 2;
+            const uint SERVICE_ERROR_NORMAL = 1;
+            const uint SERVICE_CONTROL_STOP = 1;
+            const uint SERVICE_STOPPED = 1;
+            const uint SERVICE_RUNNING = 4;
+
+            string sysFile = Path.Combine(installDir, "BstkDrv_nxt.sys");
+            if (!File.Exists(sysFile))
+                throw new FileNotFoundException("Hypervisor driver file is missing.", sysFile);
+            string ntImagePath = "\\??\\" + sysFile;
+            bool hyperVOn = IsHyperVPresent();
+
+            IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_ALL_ACCESS);
+            if (scm == IntPtr.Zero)
+                throw new InvalidOperationException("OpenSCManager failed (Win32 error " + Marshal.GetLastWin32Error() + ").");
+
+            IntPtr svc = IntPtr.Zero;
+            try
+            {
+                svc = OpenServiceW(scm, "BlueStacksDrv_nxt", SERVICE_ALL_ACCESS);
+                if (svc != IntPtr.Zero)
+                {
+                    SERVICE_STATUS st;
+                    if (QueryServiceStatus(svc, out st) && st.dwCurrentState != SERVICE_STOPPED)
+                    {
+                        ControlService(svc, SERVICE_CONTROL_STOP, out st);
+                        for (int i = 0; i < 30; i++)
+                        {
+                            if (QueryServiceStatus(svc, out st) && st.dwCurrentState == SERVICE_STOPPED) break;
+                            Thread.Sleep(300);
+                        }
+                    }
+                    if (!ChangeServiceConfigW(svc, SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                        ntImagePath, null, IntPtr.Zero, null, null, null, "Elenx Hypervisor"))
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        if (log != null) log("ChangeServiceConfigW failed err=" + err);
+                        if (err == 1072)
+                        {
+                            // Wait briefly in case a prior handle was closing, otherwise inform cleanly
+                            Thread.Sleep(2500);
+                            if (!ChangeServiceConfigW(svc, SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                                ntImagePath, null, IntPtr.Zero, null, null, null, "Elenx Hypervisor"))
+                            {
+                                if (hyperVOn) { if (log != null) log("Skipping driver update under Hyper-V (err=1072)"); return; }
+                                throw new InvalidOperationException("A previous hypervisor driver service is marked for deletion. Please restart Windows and run Elenx installer again.");
+                            }
+                        }
+                        else if (hyperVOn)
+                        {
+                            if (log != null) log("Skipping driver config error under Hyper-V (err=" + err + ")");
+                            return;
+                        }
+                        else
+                        {
+                            throw new InvalidOperationException("Failed to update BlueStacksDrv_nxt service config (Win32 error " + err + ").");
+                        }
+                    }
+                    if (log != null) log("Updated BlueStacksDrv_nxt binPath=" + ntImagePath);
+                }
+                else
+                {
+                    svc = CreateServiceW(scm, "BlueStacksDrv_nxt", "Elenx Hypervisor", SERVICE_ALL_ACCESS,
+                        SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                        ntImagePath, null, IntPtr.Zero, null, null, null);
+                    if (svc == IntPtr.Zero)
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        if (log != null) log("CreateServiceW failed err=" + err);
+                        if (err == 1072)
+                        {
+                            Thread.Sleep(2500);
+                            svc = CreateServiceW(scm, "BlueStacksDrv_nxt", "Elenx Hypervisor", SERVICE_ALL_ACCESS,
+                                SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                                ntImagePath, null, IntPtr.Zero, null, null, null);
+                        }
+                        if (svc == IntPtr.Zero)
+                        {
+                            if (hyperVOn) { if (log != null) log("Skipping CreateServiceW under Hyper-V (err=" + err + ")"); return; }
+                            if (err == 1072)
+                                throw new InvalidOperationException("A previous hypervisor driver service is marked for deletion. Please restart Windows and run Elenx installer again.");
+                            throw new InvalidOperationException("Failed to create BlueStacksDrv_nxt kernel driver service (Win32 error " + err + ").");
+                        }
+                    }
+                    if (log != null) log("Created BlueStacksDrv_nxt binPath=" + ntImagePath);
+                }
+
+                int sdExit;
+                string sdOut;
+                RunExeWithOutput("sc.exe",
+                    "sdset BlueStacksDrv_nxt D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)",
+                    installDir, log, out sdExit, out sdOut);
+                if (sdExit != 0 && !hyperVOn)
+                    throw new InvalidOperationException("Failed to apply security DACL to BlueStacksDrv_nxt: " + sdOut);
+
+                if (!StartServiceW(svc, 0, IntPtr.Zero))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err != 1056) // ERROR_SERVICE_ALREADY_RUNNING
+                    {
+                        if (log != null) log(string.Format("StartServiceW BlueStacksDrv_nxt err={0} (hyperVOn={1})", err, hyperVOn));
+                        if (!hyperVOn)
+                        {
+                            throw new InvalidOperationException(
+                                string.Format("Hypervisor driver BstkDrv_nxt.sys could not start (Win32 error {0}). Disable Windows Core Isolation / Memory Integrity or conflicting virtualization blocks, then retry.", err));
+                        }
+                    }
+                }
+                SERVICE_STATUS finalSt;
+                if (QueryServiceStatus(svc, out finalSt) && log != null)
+                    log(string.Format("BlueStacksDrv_nxt state={0} (RUNNING={1})", finalSt.dwCurrentState, finalSt.dwCurrentState == SERVICE_RUNNING));
+            }
+            finally
+            {
+                if (svc != IntPtr.Zero) CloseServiceHandle(svc);
+                CloseServiceHandle(scm);
+            }
+        }
+
+        private static void RegisterComComponents(string installDir, Action<string> log)
+        {
+            string comReg = Path.Combine(installDir, "HD-ComRegistrar.exe");
+            RunExe(comReg, "-unreg", true, log, installDir);
+            RunExe(Path.Combine(installDir, "BstkSVC.exe"), "/ReregServer", false, log, installDir);
+            RunExe("regsvr32.exe", string.Format("/s \"{0}\"", Path.Combine(installDir, "BstkC.dll")), false, log, installDir);
+            RunExe("regsvr32.exe", string.Format("/s \"{0}\"", Path.Combine(installDir, "BstkProxyStub.dll")), true, log, installDir);
+            RunExe(comReg, "-reg", false, log, installDir);
+
+            string svcPath = null;
+            string bstkCPath = null;
+            using (var k1 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\CLSID\{b584bac7-d01f-49cf-a766-eb4c90cd3134}\LocalServer32"))
+                if (k1 != null) svcPath = k1.GetValue("") != null ? k1.GetValue("").ToString() : null;
+            using (var k2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\CLSID\{fb47eee0-00a8-4471-8748-86ac04d3d34c}\InprocServer32"))
+                if (k2 != null) bstkCPath = k2.GetValue("") != null ? k2.GetValue("").ToString() : null;
+
+            if (log != null) log(string.Format("COM check: BstkSVC={0} BstkC={1}", svcPath ?? "<missing>", bstkCPath ?? "<missing>"));
+            if (string.IsNullOrEmpty(svcPath) || svcPath.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) < 0 ||
+                string.IsNullOrEmpty(bstkCPath) || bstkCPath.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                throw new InvalidOperationException(string.Format("COM registration did not bind to '{0}' (BstkSVC={1}, BstkC={2}).", installDir, svcPath, bstkCPath));
+            }
+        }
+
+        private static void VerifyVmRegistrationAndFinalize(string installDir, string dataDir, string vmmgr, Action<string> log)
+        {
+            int listExit = -1, infoExit = -1;
+            string listOut = "", infoOut = "";
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                RunExeWithOutput(vmmgr, "list vms", installDir, log, out listExit, out listOut);
+                RunExeWithOutput(vmmgr, "showvminfo Pie64", installDir, log, out infoExit, out infoOut);
+                if (listExit == 0 && infoExit == 0 && listOut.IndexOf("Pie64", StringComparison.Ordinal) >= 0)
+                    break;
+                Thread.Sleep(800);
+            }
+            StopEmulatorProcesses();
+            if (listExit != 0 || infoExit != 0 || listOut.IndexOf("Pie64", StringComparison.Ordinal) < 0)
+                throw new InvalidOperationException(string.Format("Pie64 VM COM verification failed (listExit={0}, infoExit={1}): {2}", listExit, infoExit, infoOut));
+
+            RunExe("icacls.exe", string.Format("\"{0}\" /grant *S-1-1-0:(OI)(CI)F /T /Q", dataDir), true, log, null);
+        }
+
+        private static void CreateShortcuts(string installDir)
+        {
+            string playerExe = Path.Combine(installDir, "HD-Player.exe");
+            string mimExe = Path.Combine(installDir, "HD-MultiInstanceManager.exe");
+            string playerIco = Path.Combine(installDir, "ProductLogo.ico");
+            string mimIco = Path.Combine(installDir, "Assets", "BlueStacksMIM.ico");
+            if (!File.Exists(mimIco)) mimIco = Path.Combine(installDir, "Assets", "BlueStacks.ico");
+            if (!File.Exists(mimIco)) mimIco = playerIco;
+
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+            Directory.CreateDirectory(startMenu);
+
+            CreateShortcut(Path.Combine(desktop, "Elenx.lnk"), playerExe, "--instance Pie64", installDir, playerIco, "Elenx App Player");
+            CreateShortcut(Path.Combine(startMenu, "Elenx.lnk"), playerExe, "--instance Pie64", installDir, playerIco, "Elenx App Player");
+            CreateShortcut(Path.Combine(startMenu, "Elenx Multi-Instance Manager.lnk"), mimExe, "", installDir, mimIco, "Elenx Multi-Instance Manager");
+        }
+
+        private static void CreateShortcut(string lnkPath, string target, string args, string workDir, string iconPath, string desc)
+        {
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return;
+            object shell = Activator.CreateInstance(shellType);
+            if (shell == null) return;
+            object sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+            if (sc == null) return;
+            Type scType = sc.GetType();
+            scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
+            scType.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { args });
+            scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workDir });
+            scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconPath });
+            scType.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { desc });
+            scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+        }
+
+        public static void StopEmulatorProcesses()
+        {
+            string[] names = new[]
+            {
+                "HD-Player", "HD-MultiInstanceManager", "BstkSVC", "BstkVMMgr", "BstkHeadless",
+                "BlueStacksHelper", "BlueStacksAppplayerWeb", "HD-Agent", "BlueStacksServices",
+                "HD-Adb", "HD-LogRotatorService", "BstkSDS"
+            };
+            foreach (string procName in names)
+            {
+                foreach (Process p in Process.GetProcessesByName(procName))
+                {
+                    try { p.Kill(); p.WaitForExit(3000); } catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+        }
+
+        public static void StopServiceIfExists(string svcName, Action<string> log)
+        {
+            RunExe("sc.exe", "stop " + svcName, true, log, null);
+            for (int i = 0; i < 30; i++)
+            {
+                string q = RunExeCapture("sc.exe", "query " + svcName);
+                if (q.IndexOf("1060", StringComparison.Ordinal) >= 0 ||
+                    q.IndexOf("STOPPED", StringComparison.Ordinal) >= 0 ||
+                    q.IndexOf("does not exist", StringComparison.OrdinalIgnoreCase) >= 0)
+                    break;
+                Thread.Sleep(300);
+            }
+        }
+
+        public static void StopAndDeleteService(string svcName, Action<string> log)
+        {
+            StopServiceIfExists(svcName, log);
+            RunExe("sc.exe", "delete " + svcName, true, log, null);
+            for (int i = 0; i < 20; i++)
+            {
+                string q = RunExeCapture("sc.exe", "query " + svcName);
+                if (q.IndexOf("1060", StringComparison.Ordinal) >= 0 ||
+                    q.IndexOf("does not exist", StringComparison.OrdinalIgnoreCase) >= 0)
+                    break;
+                Thread.Sleep(300);
+            }
+        }
+
+        public static string RunExeCapture(string exe, string args)
+        {
+            try
+            {
+                int exit;
+                string outStr;
+                RunExeWithOutput(exe, args, null, null, out exit, out outStr);
+                return outStr;
+            }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        public static void RunExeWithOutput(string exe, string args, string workingDir, Action<string> log, out int exitCode, out string output)
+        {
+            string wd = workingDir;
+            if (string.IsNullOrEmpty(wd) && Path.IsPathRooted(exe))
+                wd = Path.GetDirectoryName(exe);
+            var psi = new ProcessStartInfo(exe, args)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                WorkingDirectory = string.IsNullOrEmpty(wd) ? Environment.CurrentDirectory : wd
+            };
+            using (var p = Process.Start(psi))
+            {
+                if (p == null)
+                    throw new InvalidOperationException("Failed to start process: " + exe);
+                var tOut = Task.Run(() => p.StandardOutput.ReadToEnd());
+                var tErr = Task.Run(() => p.StandardError.ReadToEnd());
+                if (!p.WaitForExit(90000))
+                {
+                    try { p.Kill(); } catch { }
+                    throw new TimeoutException(string.Format("Command timed out after 90s: {0} {1}", exe, args));
+                }
+                Task.WaitAll(new Task[] { tOut, tErr }, 5000);
+                exitCode = p.ExitCode;
+                string stdout = tOut.IsCompleted ? tOut.Result : "";
+                string stderr = tErr.IsCompleted ? tErr.Result : "";
+                output = (stdout + "\n" + stderr).Trim();
+                if (log != null)
+                    log(string.Format("CMD [{0} {1}] exit={2} out={3}", exe, args, exitCode, output.Replace("\r\n", " | ").Replace("\n", " | ")));
+            }
+        }
+
+        public static void RunExe(string exe, string args, bool ignoreError, Action<string> log, string workingDir)
+        {
+            try
+            {
+                int exitCode;
+                string combined;
+                RunExeWithOutput(exe, args, workingDir, log, out exitCode, out combined);
+                if (!ignoreError && exitCode != 0)
+                    throw new InvalidOperationException(string.Format("Command failed (exit={0}): {1} {2}\n{3}", exitCode, exe, args, combined));
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log(string.Format("CMD [{0} {1}] EXCEPTION={2}", exe, args, ex.Message));
+                if (!ignoreError) throw;
+            }
+        }
+
+        private static void MoveOrCopyDirectory(string sourceDir, string destDir)
+        {
+            bool sameRoot = string.Equals(
+                Path.GetPathRoot(Path.GetFullPath(sourceDir)),
+                Path.GetPathRoot(Path.GetFullPath(destDir)),
+                StringComparison.OrdinalIgnoreCase);
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string dst = Path.Combine(destDir, Path.GetFileName(file));
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    try
+                    {
+                        if (sameRoot)
+                        {
+                            if (File.Exists(dst)) File.Delete(dst);
+                            File.Move(file, dst);
+                        }
+                        else
+                        {
+                            File.Copy(file, dst, true);
+                            try { File.Delete(file); } catch { }
+                        }
+                        break;
+                    }
+                    catch (IOException)
+                    {
+                        if (attempt == 4)
+                        {
+                            File.Copy(file, dst, true);
+                            try { File.Delete(file); } catch { }
+                        }
+                        else Thread.Sleep(250);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        if (attempt == 4) throw;
+                        Thread.Sleep(250);
+                    }
+                }
+            }
+            foreach (string sub in Directory.GetDirectories(sourceDir))
+            {
+                MoveOrCopyDirectory(sub, Path.Combine(destDir, Path.GetFileName(sub)));
+            }
+        }
+    }
+
+    internal sealed class UninstallForm : Form
+    {
+        public UninstallForm()
+        {
+            Text = "Uninstall Elenx App Player";
+            ClientSize = new Size(420, 170);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(196, 203, 213);
+            Font = new Font("Segoe UI", 9.5f);
+
+            var lbl = new Label
+            {
+                Text = "Are you sure you want to uninstall Elenx App Player and remove its engine files?",
+                Location = new Point(22, 24),
+                Size = new Size(376, 48),
+                ForeColor = Color.FromArgb(15, 23, 42)
+            };
+            var btnYes = new Button
+            {
+                Text = "Uninstall",
+                Location = new Point(200, 108),
+                Size = new Size(96, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(220, 38, 38),
+                ForeColor = Color.White
+            };
+            btnYes.FlatAppearance.BorderSize = 0;
+            var btnNo = new Button
+            {
+                Text = "Cancel",
+                Location = new Point(304, 108),
+                Size = new Size(96, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(186, 193, 204),
+                ForeColor = Color.FromArgb(15, 23, 42)
+            };
+            btnNo.Click += (s, e) => Close();
+            btnYes.Click += (s, e) =>
+            {
+                btnYes.Enabled = false;
+                lbl.Text = "Uninstalling Elenx App Player...";
+                Application.DoEvents();
+                DoUninstall();
+                MessageBox.Show("Elenx App Player has been uninstalled.", "Elenx", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Close();
+            };
+            Controls.AddRange(new Control[] { lbl, btnYes, btnNo });
+        }
+
+        private static void DoUninstall()
+        {
+            InstallEngine.StopEmulatorProcesses();
+            InstallEngine.StopAndDeleteService("BlueStacksDrv_nxt", null);
+
+            string installDir = null;
+            string dataDir = null;
+            using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\BlueStacks_nxt"))
+            {
+                if (k != null)
+                {
+                    object v1 = k.GetValue("InstallDir");
+                    object v2 = k.GetValue("UserDefinedDir");
+                    if (v1 != null) installDir = v1.ToString().TrimEnd('\\');
+                    if (v2 != null) dataDir = v2.ToString().TrimEnd('\\');
+                }
+            }
+
+            if (!string.IsNullOrEmpty(installDir))
+            {
+                string comReg = Path.Combine(installDir, "HD-ComRegistrar.exe");
+                if (File.Exists(comReg)) InstallEngine.RunExe(comReg, "-unreg", true, null, installDir);
+            }
+            InstallEngine.RunExe("netsh.exe", "advfirewall firewall delete rule name=\"Elenx App Player\"", true, null, null);
+            InstallEngine.RunExe("netsh.exe", "advfirewall firewall delete rule name=\"ElenxWeb\"", true, null, null);
+
+            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\BlueStacks_nxt", false); } catch { }
+            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx", false); } catch { }
+            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\Elenx.Apk", false); } catch { }
+            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe", false); } catch { }
+
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+            foreach (var lnk in new[] { Path.Combine(desktop, "Elenx.lnk"), Path.Combine(startMenu, "Elenx.lnk"), Path.Combine(startMenu, "Elenx Multi-Instance Manager.lnk") })
+            {
+                try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
+            }
+
+            if (!string.IsNullOrEmpty(dataDir) && Directory.Exists(dataDir))
+            {
+                try { Directory.Delete(dataDir, true); } catch { }
+            }
+            if (!string.IsNullOrEmpty(installDir) && Directory.Exists(installDir))
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe", string.Format("/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{0}\"", installDir))
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+            }
         }
     }
 }

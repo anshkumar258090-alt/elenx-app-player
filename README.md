@@ -4,8 +4,8 @@ Custom White-Grey Soft UI + Galaxy Eye Live Wallpaper edition with high-FPS opti
 
 ## Downloads
 Check the [Releases](https://github.com/anshkumar258090-alt/elenx-app-player/releases) page:
-- **Online Installer** (`Elenx_5.22.125.1001_P64_Online_Installer.exe`): Lightweight web installer (~147 KB) that downloads and auto-installs the offline package directly onto your PC.
-- **Offline Installer** (`Elenx_5.22.125.1001_P64_Offline_Installer.exe`): Standalone all-in-one installer package (~977 MB).
+- **Online Installer** (`Elenx_5.22.125.1001_P64_Online_Installer.exe`): Self-contained web installer (~1.5 MB) with 16x multi-stream downloader & built-in setup engine that fetches only the ~700 MB compressed payload directly onto your PC.
+- **Offline Installer** (`Elenx_5.22.125.1001_P64_Offline_Installer.exe`): Standalone all-in-one installer package (~749 MB).
 
 ## Links
 - Discord: https://discord.gg/673eRx5SXs

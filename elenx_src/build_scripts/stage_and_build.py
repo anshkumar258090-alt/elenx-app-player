@@ -1,4 +1,4 @@
-import os, re, shutil, struct, subprocess
+import hashlib, os, re, shutil, struct, subprocess
 
 BASE = r'C:\Users\MAXXXX\.gemini\antigravity\brain\7b6a2408-93d0-41b5-81e5-3d3d7684d93f\scratch\elenx_build'
 ASSETS = os.path.join(BASE, 'elenx_assets')
@@ -260,8 +260,8 @@ payload_7z = os.path.join(BASE, 'payload.7z')
 if os.path.exists(payload_7z):
     os.remove(payload_7z)
 seven_zr = os.path.join(PF_SRC, '7zr.exe')
-# Use fast-to-solid LZMA2 mx=3 with multi-threading so compression takes ~1-2 min while cutting size ~55%
-subprocess.run([seven_zr, 'a', '-t7z', '-m0=lzma2', '-mx=3', '-mmt=on', payload_7z, 'ProgramFiles', 'ProgramData'],
+# Strong LZMA2 mx=6 with 32m dict (faster low-RAM decompression on 4 GB PCs + high compression ratio)
+subprocess.run([seven_zr, 'a', '-t7z', '-m0=lzma2', '-mx=6', '-md=32m', '-mmt=on', payload_7z, 'ProgramFiles', 'ProgramData'],
                cwd=STAGE, check=True)
 p_sz = os.path.getsize(payload_7z)
 print(f'Compressed payload.7z: {p_sz:,} bytes')
@@ -269,14 +269,34 @@ print(f'Compressed payload.7z: {p_sz:,} bytes')
 print('5) Bundling standalone self-extracting offline installer EXE...')
 shutil.copy2(stub_exe, OUT_EXE)
 offset = os.path.getsize(OUT_EXE)
+h_payload = hashlib.sha256()
 with open(OUT_EXE, 'ab') as dst, open(payload_7z, 'rb') as src:
     while True:
         chunk = src.read(4 * 1024 * 1024)
         if not chunk:
             break
+        h_payload.update(chunk)
         dst.write(chunk)
     dst.write(b'ELENX7Z1' + struct.pack('<QQ', offset, p_sz))
 
+p_sha = h_payload.hexdigest().lower()
 os.remove(payload_7z)
+
+h_exe = hashlib.sha256()
+with open(OUT_EXE, 'rb') as f:
+    while True:
+        c = f.read(8 * 1024 * 1024)
+        if not c:
+            break
+        h_exe.update(c)
+exe_sha = h_exe.hexdigest().lower()
 final_sz = os.path.getsize(OUT_EXE)
+
+sha_file = os.path.join(BASE, 'elenx_src_repo', 'elenx_src', 'build_scripts', 'Elenx_5.22.125.1001_P64_Offline_Installer.exe.sha256')
+with open(sha_file, 'w', encoding='utf-8', newline='\n') as f:
+    f.write(f'{exe_sha}  Elenx_5.22.125.1001_P64_Offline_Installer.exe\n')
+    f.write(f'# payload_sha256={p_sha} offset={offset} size={p_sz}\n')
+
 print(f'SUCCESS! Built {OUT_EXE} ({final_sz:,} bytes, payload offset={offset:,}, size={p_sz:,})')
+print(f'EXE SHA256={exe_sha}')
+print(f'PAYLOAD SHA256={p_sha}')
