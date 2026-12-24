@@ -784,7 +784,17 @@ namespace ElenxOnlineInstaller
             try
             {
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\BlueStacks_nxt"))
-                    if (k != null) note = "  (switches active engine)";
+                {
+                    if (k != null)
+                    {
+                        object vInst = k.GetValue("InstallDir");
+                        string origInst = vInst != null ? vInst.ToString().TrimEnd('\\') : null;
+                        if (!string.IsNullOrEmpty(origInst) && !File.Exists(Path.Combine(origInst, "ElenxUninstaller.exe")))
+                            note = "  (auto-backups BlueStacks)";
+                        else
+                            note = "  (updates active Elenx)";
+                    }
+                }
             }
             catch { }
             lblFooterPath.Text = string.Format("Install: {0}  •  Data: {1}{2}", installDir, dataDir, note);
@@ -2142,13 +2152,13 @@ namespace ElenxOnlineInstaller
                 File.Copy(dataOrig, dataVhdx, false);
 
             reportProgress(92, "Probing GPU/CPU capabilities...");
-            bool sse4Supported, ssse3Supported;
+            bool sse4Supported, ssse3Supported, vulkanSupported;
             DetectCpuCapabilities(installDir, Log, out sse4Supported, out ssse3Supported);
-            string selectedRenderer = DetectBestRenderer(installDir, Log);
+            string selectedRenderer = DetectBestRenderer(installDir, Log, out vulkanSupported);
 
             long hostRamMb = GetTotalPhysicalMemoryMb();
             int hostThreads = Math.Max(1, Environment.ProcessorCount);
-            int vmRamMb = hostRamMb <= 3500 ? 1536 : (hostRamMb <= 4600 ? 1800 : (hostRamMb <= 8600 ? 3072 : 4096));
+            int vmRamMb = hostRamMb <= 3500 ? 1536 : (hostRamMb <= 4600 ? 2048 : (hostRamMb <= 8600 ? 3072 : 4096));
             int vmCpus = Math.Max(1, Math.Min(4, hostThreads <= 2 ? hostThreads : (hostThreads <= 4 ? 3 : 4)));
             int fbW = 1280;
             int fbH = 720;
@@ -2178,7 +2188,7 @@ namespace ElenxOnlineInstaller
             SetConf("bst.system_ram", hostRamMb.ToString());
             SetConf("bst.mem_pcr_enabled", hostRamMb <= 4600 ? "1" : "0");
             SetConf("bst.mem_pcr_pclimit", hostRamMb <= 4600 ? "65" : "80");
-            SetConf("bst.mem_swap_enabled", hostRamMb <= 4600 ? "1" : "0");
+            SetConf("bst.mem_swap_enabled", "1");
             SetConf("bst.prefer_dedicated_gpu", "1");
             SetConf("bst.enable_gamepad_detection", "0");
             SetConf("bst.feature.creator_studio", "0");
@@ -2204,7 +2214,7 @@ namespace ElenxOnlineInstaller
             SetConf("bst.instance.Pie64.enable_vsync", "0");
             SetConf("bst.instance.Pie64.graphics_renderer", selectedRenderer);
             SetConf("bst.instance.Pie64.astc_decoding_mode", "software");
-            SetConf("bst.instance.Pie64.vulkan_supported", "0");
+            SetConf("bst.instance.Pie64.vulkan_supported", vulkanSupported ? "1" : "0");
             SetConf("bst.instance.Pie64.boot_duration", "-1");
             SetConf("bst.instance.Pie64.camera_backend", "qt");
             SetConf("bst.instance.Pie64.camera_device", "Windows default");
@@ -2215,13 +2225,14 @@ namespace ElenxOnlineInstaller
             SetConf("bst.instance.Pie64.android_google_ad_id", Guid.NewGuid().ToString());
             SetConf("bst.instance.Pie64.android_id", androidId);
             File.WriteAllText(confPath, conf, utf8NoBom);
-            Log(string.Format("Configured bluestacks.conf: ram={0} cpus={1} renderer={2} sse4={3} ssse3={4}",
-                vmRamMb, vmCpus, selectedRenderer, sse4Supported, ssse3Supported));
+            Log(string.Format("Configured bluestacks.conf: ram={0} cpus={1} renderer={2} vulkan={3} sse4={4} ssse3={5}",
+                vmRamMb, vmCpus, selectedRenderer, vulkanSupported, sse4Supported, ssse3Supported));
 
             reportProgress(94, "Configuring registry and hypervisor driver...");
             string vmmgr = Path.Combine(installDir, "BstkVMMgr.exe");
             string bstkOut = Path.Combine(pieDir, "Pie64.bstk");
 
+            BackupExistingBlueStacksIfNeeded(installDir, Log);
             WriteRegistryAndFileAssocs(installDir, dataDir, userGuid, selfExePath, Log);
             InstallHypervisorDriver(installDir, Log);
             ConfigureHyperVPermissions(installDir, Log);
@@ -2297,13 +2308,16 @@ namespace ElenxOnlineInstaller
             if (log != null) log(string.Format("CPU check: SSE4={0} SSSE3={1}", sse4, ssse3));
         }
 
-        private static string DetectBestRenderer(string installDir, Action<string> log)
+        private static string DetectBestRenderer(string installDir, Action<string> log, out bool vulkanSupported)
         {
+            vulkanSupported = false;
             string glCheck = Path.Combine(installDir, "HD-GLCheck.exe");
             if (!File.Exists(glCheck)) return "gl";
             int code;
             string output;
             RunExeWithOutput(glCheck, "1 2", installDir, log, out code, out output);
+            if (!string.IsNullOrEmpty(output) && output.IndexOf("got a vulkan device UUID", StringComparison.OrdinalIgnoreCase) >= 0)
+                vulkanSupported = true;
             if (code == 0) return "gl";
             RunExeWithOutput(glCheck, "4 2", installDir, log, out code, out output);
             if (code == 0) return "dx";
@@ -2345,6 +2359,56 @@ namespace ElenxOnlineInstaller
             }
             catch { }
             return false;
+        }
+
+        private static void BackupExistingBlueStacksIfNeeded(string targetInstallDir, Action<string> log)
+        {
+            try
+            {
+                using (var existing = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\BlueStacks_nxt"))
+                {
+                    if (existing == null) return;
+                    object vInst = existing.GetValue("InstallDir");
+                    string origInstall = vInst != null ? vInst.ToString().TrimEnd('\\') : null;
+                    string targetNorm = targetInstallDir.TrimEnd('\\');
+                    if (string.IsNullOrEmpty(origInstall) || string.Equals(origInstall, targetNorm, StringComparison.OrdinalIgnoreCase))
+                        return;
+                    if (!File.Exists(Path.Combine(origInstall, "HD-Player.exe")) ||
+                        File.Exists(Path.Combine(origInstall, "ElenxUninstaller.exe")))
+                        return;
+
+                    using (var bak = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\ElenxBackup\BlueStacks_nxt"))
+                    {
+                        Func<string, string> gv = (string name) =>
+                        {
+                            object o = existing.GetValue(name);
+                            return o != null ? o.ToString() : "";
+                        };
+                        bak.SetValue("InstallDir", gv("InstallDir"));
+                        bak.SetValue("DataDir", gv("DataDir"));
+                        bak.SetValue("LogDir", gv("LogDir"));
+                        bak.SetValue("UserDefinedDir", gv("UserDefinedDir"));
+                        bak.SetValue("USER_GUID", gv("USER_GUID"));
+                        string ver = gv("Version");
+                        bak.SetValue("Version", string.IsNullOrEmpty(ver) ? "5.22.125.1001" : ver);
+                        bak.SetValue("CampaignJson", gv("CampaignJson"));
+                        object iuObj = existing.GetValue("IsUpgrade");
+                        bak.SetValue("IsUpgrade", iuObj is int ? (int)iuObj : 0, RegistryValueKind.DWord);
+                        string apkProg = "";
+                        using (var ak = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\.apk"))
+                        {
+                            object av = ak != null ? ak.GetValue("") : null;
+                            if (av != null) apkProg = av.ToString();
+                        }
+                        bak.SetValue("ApkProgId", apkProg);
+                    }
+                    if (log != null) log("Backed up existing BlueStacks_nxt registration (" + origInstall + ") -> HKLM\\SOFTWARE\\ElenxBackup");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log("BackupExistingBlueStacksIfNeeded warning: " + ex.Message);
+            }
         }
 
         private static void WriteRegistryAndFileAssocs(string installDir, string dataDir, string userGuid, string selfExePath, Action<string> log)
@@ -2439,7 +2503,7 @@ namespace ElenxOnlineInstaller
             }
         }
 
-        private static void ConfigureHyperVPermissions(string installDir, Action<string> log)
+        public static void ConfigureHyperVPermissions(string installDir, Action<string> log)
         {
             if (!IsHyperVPresent()) return;
             string hvutl = Path.Combine(installDir, "HD-Hvutl.exe");
@@ -2450,7 +2514,7 @@ namespace ElenxOnlineInstaller
                 RunExe(hvutl, string.Format("--cmd addToHyperVAdmin --sid {0}", curSid), true, log, installDir);
         }
 
-        private static void InstallHypervisorDriver(string installDir, Action<string> log)
+        public static void InstallHypervisorDriver(string installDir, Action<string> log, string driverDisplayName = "Elenx Hypervisor")
         {
             const uint SC_MANAGER_ALL_ACCESS = 0xF003F;
             const uint SERVICE_ALL_ACCESS = 0xF01FF;
@@ -2488,7 +2552,7 @@ namespace ElenxOnlineInstaller
                         }
                     }
                     if (!ChangeServiceConfigW(svc, SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
-                        ntImagePath, null, IntPtr.Zero, null, null, null, "Elenx Hypervisor"))
+                        ntImagePath, null, IntPtr.Zero, null, null, null, driverDisplayName))
                     {
                         int err = Marshal.GetLastWin32Error();
                         if (log != null) log("ChangeServiceConfigW failed err=" + err);
@@ -2497,7 +2561,7 @@ namespace ElenxOnlineInstaller
                             // Wait briefly in case a prior handle was closing, otherwise inform cleanly
                             Thread.Sleep(2500);
                             if (!ChangeServiceConfigW(svc, SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
-                                ntImagePath, null, IntPtr.Zero, null, null, null, "Elenx Hypervisor"))
+                                ntImagePath, null, IntPtr.Zero, null, null, null, driverDisplayName))
                             {
                                 if (hyperVOn) { if (log != null) log("Skipping driver update under Hyper-V (err=1072)"); return; }
                                 throw new InvalidOperationException("A previous hypervisor driver service is marked for deletion. Please restart Windows and run Elenx installer again.");
@@ -2517,7 +2581,7 @@ namespace ElenxOnlineInstaller
                 }
                 else
                 {
-                    svc = CreateServiceW(scm, "BlueStacksDrv_nxt", "Elenx Hypervisor", SERVICE_ALL_ACCESS,
+                    svc = CreateServiceW(scm, "BlueStacksDrv_nxt", driverDisplayName, SERVICE_ALL_ACCESS,
                         SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
                         ntImagePath, null, IntPtr.Zero, null, null, null);
                     if (svc == IntPtr.Zero)
@@ -2527,7 +2591,7 @@ namespace ElenxOnlineInstaller
                         if (err == 1072)
                         {
                             Thread.Sleep(2500);
-                            svc = CreateServiceW(scm, "BlueStacksDrv_nxt", "Elenx Hypervisor", SERVICE_ALL_ACCESS,
+                            svc = CreateServiceW(scm, "BlueStacksDrv_nxt", driverDisplayName, SERVICE_ALL_ACCESS,
                                 SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
                                 ntImagePath, null, IntPtr.Zero, null, null, null);
                         }
@@ -2574,7 +2638,7 @@ namespace ElenxOnlineInstaller
             }
         }
 
-        private static void RegisterComComponents(string installDir, Action<string> log)
+        public static void RegisterComComponents(string installDir, Action<string> log)
         {
             string comReg = Path.Combine(installDir, "HD-ComRegistrar.exe");
             RunExe(comReg, "-unreg", true, log, installDir);
@@ -2864,7 +2928,6 @@ namespace ElenxOnlineInstaller
         private static void DoUninstall()
         {
             InstallEngine.StopEmulatorProcesses();
-            InstallEngine.StopAndDeleteService("BlueStacksDrv_nxt", null);
 
             string installDir = null;
             string dataDir = null;
@@ -2878,6 +2941,56 @@ namespace ElenxOnlineInstaller
                     if (v2 != null) dataDir = v2.ToString().TrimEnd('\\');
                 }
             }
+            if (string.IsNullOrEmpty(installDir))
+            {
+                using (var uk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx"))
+                {
+                    object loc = uk != null ? uk.GetValue("InstallLocation") : null;
+                    if (loc != null) installDir = loc.ToString().TrimEnd('\\');
+                }
+            }
+
+            string origInstallDir = null, origDataDir = null, origLogDir = null, origUserDefinedDir = null;
+            string origUserGuid = null, origVersion = null, origCampaign = null, origApkProgId = null;
+            int origIsUpgrade = 0;
+            using (var bak = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\ElenxBackup\BlueStacks_nxt"))
+            {
+                if (bak != null)
+                {
+                    Func<string, string> gv = (string name) =>
+                    {
+                        object o = bak.GetValue(name);
+                        return o != null ? o.ToString() : null;
+                    };
+                    origInstallDir = gv("InstallDir");
+                    origDataDir = gv("DataDir");
+                    origLogDir = gv("LogDir");
+                    origUserDefinedDir = gv("UserDefinedDir");
+                    origUserGuid = gv("USER_GUID");
+                    origVersion = gv("Version");
+                    origCampaign = gv("CampaignJson");
+                    origApkProgId = gv("ApkProgId");
+                    object iuObj = bak.GetValue("IsUpgrade");
+                    if (iuObj is int) origIsUpgrade = (int)iuObj;
+                }
+            }
+            string origInstTrim = origInstallDir != null ? origInstallDir.TrimEnd('\\') : null;
+            string origUdTrim = origUserDefinedDir != null ? origUserDefinedDir.TrimEnd('\\') : null;
+            string origDataParent = null;
+            if (!string.IsNullOrEmpty(origDataDir))
+            {
+                try
+                {
+                    var dp = Directory.GetParent(origDataDir.TrimEnd('\\'));
+                    if (dp != null && !string.IsNullOrEmpty(dp.FullName))
+                        origDataParent = dp.FullName.TrimEnd('\\');
+                }
+                catch { }
+            }
+            bool canRestoreOriginal = !string.IsNullOrEmpty(origInstTrim)
+                && !string.Equals(origInstTrim, installDir, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(origInstTrim, "HD-Player.exe"))
+                && File.Exists(Path.Combine(origInstTrim, "BstkDrv_nxt.sys"));
 
             if (!string.IsNullOrEmpty(installDir))
             {
@@ -2887,10 +3000,64 @@ namespace ElenxOnlineInstaller
             InstallEngine.RunExe("netsh.exe", "advfirewall firewall delete rule name=\"Elenx App Player\"", true, null, null);
             InstallEngine.RunExe("netsh.exe", "advfirewall firewall delete rule name=\"ElenxWeb\"", true, null, null);
 
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\BlueStacks_nxt", false); } catch { }
+            if (canRestoreOriginal)
+            {
+                using (var rk = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\BlueStacks_nxt"))
+                {
+                    rk.SetValue("InstallDir", origInstallDir ?? (origInstTrim + "\\"));
+                    rk.SetValue("DataDir", origDataDir ?? "");
+                    rk.SetValue("LogDir", origLogDir ?? "");
+                    rk.SetValue("UserDefinedDir", origUserDefinedDir ?? "");
+                    rk.SetValue("USER_GUID", origUserGuid ?? "");
+                    rk.SetValue("IsUpgrade", origIsUpgrade, RegistryValueKind.DWord);
+                    rk.SetValue("Version", string.IsNullOrEmpty(origVersion) ? "5.22.125.1001" : origVersion);
+                    rk.SetValue("CampaignJson", origCampaign ?? "");
+                }
+                try { InstallEngine.InstallHypervisorDriver(origInstTrim, null, "BlueStacks Hypervisor_nxt"); } catch { }
+                try { InstallEngine.ConfigureHyperVPermissions(origInstTrim, null); } catch { }
+                try { InstallEngine.RegisterComComponents(origInstTrim, null); } catch { }
+                try
+                {
+                    using (var ak = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\.apk", true))
+                    {
+                        if (ak != null)
+                        {
+                            object cur = ak.GetValue("");
+                            if (!string.IsNullOrEmpty(origApkProgId)) ak.SetValue("", origApkProgId);
+                            else if (Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\BlueStacks.Apk") != null) ak.SetValue("", "BlueStacks.Apk");
+                            else if (cur != null && string.Equals(cur.ToString(), "Elenx.Apk", StringComparison.OrdinalIgnoreCase)) ak.DeleteValue("", false);
+                        }
+                    }
+                }
+                catch { }
+                try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\ElenxBackup", false); } catch { }
+            }
+            else
+            {
+                InstallEngine.StopAndDeleteService("BlueStacksDrv_nxt", null);
+                try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\BlueStacks_nxt", false); } catch { }
+                try
+                {
+                    using (var ak = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\.apk", true))
+                    {
+                        object cur = ak != null ? ak.GetValue("") : null;
+                        if (cur != null && string.Equals(cur.ToString(), "Elenx.Apk", StringComparison.OrdinalIgnoreCase))
+                            ak.DeleteValue("", false);
+                    }
+                }
+                catch { }
+            }
+
             try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx", false); } catch { }
             try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\Elenx.Apk", false); } catch { }
             try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe", false); } catch { }
+
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            foreach (string appCache in new[] { "HD-Player", "HD-MultiInstanceManager" })
+            {
+                string qmlCache = Path.Combine(localAppData, appCache, "cache", "qmlcache");
+                try { if (Directory.Exists(qmlCache)) Directory.Delete(qmlCache, true); } catch { }
+            }
 
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
@@ -2899,11 +3066,16 @@ namespace ElenxOnlineInstaller
                 try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
             }
 
-            if (!string.IsNullOrEmpty(dataDir) && Directory.Exists(dataDir))
+            bool protectOrigData = canRestoreOriginal && (
+                (!string.IsNullOrEmpty(origUdTrim) && string.Equals(dataDir, origUdTrim, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(origDataParent) && string.Equals(dataDir, origDataParent, StringComparison.OrdinalIgnoreCase)) ||
+                string.Equals(dataDir, @"C:\ProgramData\BlueStacks_nxt", StringComparison.OrdinalIgnoreCase));
+            if (!protectOrigData && !string.IsNullOrEmpty(dataDir) && Directory.Exists(dataDir))
             {
                 try { Directory.Delete(dataDir, true); } catch { }
             }
-            if (!string.IsNullOrEmpty(installDir) && Directory.Exists(installDir))
+            if (!string.IsNullOrEmpty(installDir) && Directory.Exists(installDir) &&
+                !string.Equals(installDir, origInstTrim, StringComparison.OrdinalIgnoreCase))
             {
                 Process.Start(new ProcessStartInfo("cmd.exe", string.Format("/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{0}\"", installDir))
                 {

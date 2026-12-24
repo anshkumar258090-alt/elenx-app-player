@@ -175,7 +175,7 @@ conf_updates = {
     'bst.launcher_guid': '',
     'bst.machine_id': '',
     'bst.mem_pcr_enabled': '0',
-    'bst.mem_swap_enabled': '0',
+    'bst.mem_swap_enabled': '1',
     'bst.prefer_dedicated_gpu': '1',
     'bst.enable_gamepad_detection': '0',
     'bst.feature.creator_studio': '0',
@@ -229,7 +229,7 @@ conf_updates = {
     'bst.instance.Pie64.ram': '3072',
     'bst.instance.Pie64.show_nowbux_rewards_red_dot_onboarding': '0',
     'bst.instance.Pie64.status.session_id': '1',
-    'bst.instance.Pie64.vulkan_supported': '0',
+    'bst.instance.Pie64.vulkan_supported': '1',
 }
 for k, v in conf_updates.items():
     pat = rf'^{re.escape(k)}="[^"]*"'

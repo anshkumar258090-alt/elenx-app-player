@@ -102,9 +102,16 @@ function do_bootcomplete()
 		) </dev/null >/dev/null 2>&1 &
 	fi
 
-	if [ ! -f /data/system/elenx_opt_done_v2 ]; then
+	if [ ! -f /data/system/elenx_opt_done_v3 ]; then
 		(
-			sleep 2
+			# Wait until Android finishes booting so first-boot UI & launcher never contend with settings/pm
+			w=0
+			while [ "$(getprop sys.boot_completed)" != "1" ] && [ $w -lt 30 ]; do
+				sleep 1
+				w=$((w + 1))
+			done
+			sleep 4
+
 			settings put global window_animation_scale 0
 			settings put global transition_animation_scale 0
 			settings put global animator_duration_scale 0
@@ -126,53 +133,51 @@ function do_bootcomplete()
 			settings put secure screensaver_enabled 0
 			dumpsys deviceidle disable >/dev/null 2>&1
 
+			# Ensure essential BlueStacks / Play Games / Media / Storage packages stay enabled
+			for rpkg in \
+				com.bluestacks.home \
+				com.bluestacks.gamecenter \
+				com.bluestacks.billing.service \
+				com.android.gallery3d \
+				com.android.camera2 \
+				com.google.android.play.games \
+				com.google.android.backuptransport \
+				com.google.android.feedback \
+				com.android.storagemanager
+			do
+				pm enable "$rpkg" >/dev/null 2>&1
+			done
+
+			# Disable only pure ads/bloat & unused PIM services (never install/import/PlayGames deps)
 			for pkg in \
 				gg.now.ads.service \
 				gg.now.accounts \
 				gg.now.billing.interceptor \
 				gg.now.billing.service2 \
 				gg.now.billing.service \
-				com.bluestacks.gamecenter \
 				com.bluestacks.bsxlauncher \
 				com.bluestacks.nowgg \
 				com.bluestacks.piggy \
 				com.bluestacks.quest \
-				com.bluestacks.home \
-				com.bluestacks.billing.service \
-				com.location.provider \
 				com.android.printspooler \
 				com.android.traceur \
-				com.android.camera2 \
-				com.android.gallery3d \
 				com.android.bookmarkprovider \
-				com.android.companiondevicemanager \
-				com.android.carrierdefaultapp \
-				com.android.simappdialog \
-				com.android.wallpaperpicker \
-				com.android.wallpaper.livepicker \
 				com.android.providers.calendar \
 				com.google.android.syncadapters.calendar \
 				com.android.contacts \
 				com.google.android.syncadapters.contacts \
-				com.google.android.backuptransport \
-				com.google.android.feedback \
-				com.google.android.play.games \
-				com.android.backupconfirm \
-				com.android.statementservice \
-				com.android.storagemanager \
-				com.android.providers.userdictionary \
-				com.android.provision
+				com.android.providers.userdictionary
 			do
 				pm disable-user --user 0 "$pkg" >/dev/null 2>&1
 			done
 
-			touch /data/system/elenx_opt_done /data/system/elenx_opt_done_v2
+			touch /data/system/elenx_opt_done /data/system/elenx_opt_done_v2 /data/system/elenx_opt_done_v3
 		) </dev/null >/dev/null 2>&1 &
 	fi
 
 	# Boost Free Fire / Free Fire MAX / Free Fire India + clean stale logs on every boot
 	(
-		sleep 6
+		sleep 10
 		for ff in com.dts.freefireth com.dts.freefiremax com.garena.game.ffi; do
 			if pm path "$ff" >/dev/null 2>&1; then
 				dumpsys deviceidle whitelist +"$ff" >/dev/null 2>&1
