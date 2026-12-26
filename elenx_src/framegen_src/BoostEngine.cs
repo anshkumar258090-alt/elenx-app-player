@@ -47,6 +47,7 @@ namespace ElenxFrameGen
         public double TimerResMs = 15.6;
         public bool IsAdmin;
         public bool AdbConnected;
+        public bool AdbDisabledInConf;
         public string AdbEndpoint = "Standby";
         public ulong RamUsedMb;
         public ulong RamTotalMb;
@@ -97,7 +98,8 @@ namespace ElenxFrameGen
         private int _boostedThreads;
         private int _boostedProcesses;
         private bool _adbConnected;
-        private string _adbEndpoint = "Searching...";
+        private bool _adbDisabledInConf;
+        private string _adbEndpoint = "Standby (No Emu)";
         private long _trimEvents;
         private long _totalTrimmedMb;
         private string _lastActionText = "Standby (activates with FrameGen)";
@@ -108,6 +110,8 @@ namespace ElenxFrameGen
 
         private bool _hasSavedPowerScheme;
         private Guid _savedPowerScheme;
+        private Guid _tempPowerScheme = Guid.Empty;
+        private bool _hasTempPowerScheme;
         private readonly Dictionary<string, object> _savedHkcuGameDvr = new Dictionary<string, object>();
         private readonly Dictionary<string, object> _savedHklmKernel = new Dictionary<string, object>();
         private readonly HashSet<IntPtr> _adjustedWindows = new HashSet<IntPtr>();
@@ -316,12 +320,12 @@ namespace ElenxFrameGen
             _log(string.Format("Starting Elenx FrameGen: mode={0}, targetFps={1}", _mode, _targetFps));
             EnableHighResTimer();
             ApplyDwmMmcss();
-            ApplyGpuPreferencesOnce();
-            if (_forceMaxPotential) ApplySystemAndPowerTuning();
+            ApplyProcessAndThreadBoosts();
+            ApplyWindowAttributesToEmulator();
+            RaiseStateChanged();
 
             _lastAppliedAdbSig = "";
             ThreadPool.QueueUserWorkItem(delegate { ApplyAllActiveOptimizations(true); });
-            RaiseStateChanged();
         }
 
         public void Stop()
@@ -337,12 +341,13 @@ namespace ElenxFrameGen
             _log("Stopping Elenx FrameGen and restoring system defaults...");
             DisableHighResTimer();
             RestoreDwmAndWindows();
-            RestoreSystemAndPowerTuning();
             ResetEmulatorPrioritiesToBaseline();
 
             _boostedThreads = 0;
             _boostedProcesses = 0;
             RaiseStateChanged();
+
+            ThreadPool.QueueUserWorkItem(delegate { RestoreSystemAndPowerTuning(); });
         }
 
         public void Toggle(PacingMode? mode = null, int? targetFps = null)
@@ -440,10 +445,12 @@ namespace ElenxFrameGen
                             ApplyWindowAttributesToEmulator();
                         }
 
-                        if ((DateTime.UtcNow - _lastAdbCheckUtc).TotalSeconds >= 8)
+                        int adbIntervalSec = (_adbConnected ? 8 : 4);
+                        if ((DateTime.UtcNow - _lastAdbCheckUtc).TotalSeconds >= adbIntervalSec)
                         {
-                            CheckAdbStatus(false);
-                            if (_adbConnected && (DateTime.UtcNow - _lastAdbApplyUtc).TotalSeconds >= 20)
+                            bool prevAdb = _adbConnected;
+                            CheckAdbStatus(!_adbConnected);
+                            if (_adbConnected && (!prevAdb || (DateTime.UtcNow - _lastAdbApplyUtc).TotalSeconds >= 20))
                                 ApplyAdbRuntimeBoosts();
                         }
 
@@ -459,8 +466,8 @@ namespace ElenxFrameGen
                             NativeMethods.AvRevertMmThreadCharacteristics(pacingAvrt);
                             pacingAvrt = IntPtr.Zero;
                         }
-                        if (tickCount % 10 == 0)
-                            CheckAdbStatus(false);
+                        if (tickCount % 8 == 0)
+                            CheckAdbStatus(!_adbConnected);
                     }
 
                     if (tickCount % 4 == 0)
@@ -484,18 +491,17 @@ namespace ElenxFrameGen
         {
             try
             {
+                if (!_isActive) return;
                 ApplyProcessAndThreadBoosts();
                 ApplyWindowAttributesToEmulator();
                 if (syncConfAndAdb)
                 {
+                    ApplyGpuPreferencesOnce();
+                    if (_forceMaxPotential && !_hasTempPowerScheme)
+                        ApplySystemAndPowerTuning();
                     UpdateBlueStacksConfFps();
                     CheckAdbStatus(true);
-                    if (_adbConnected)
-                        ApplyAdbRuntimeBoosts();
-                }
-                if (_guardianEnabled && _adbTrimEnabled)
-                {
-                    ExecuteMemoryTrim(false, false);
+                    ApplyAdbRuntimeBoosts();
                 }
                 RaiseStateChanged();
             }
@@ -607,16 +613,31 @@ namespace ElenxFrameGen
             try
             {
                 string inst = ResolveInstallDir();
+                var exePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string exeName in new[] { "HD-Player.exe", "BstkHeadless.exe" })
+                {
+                    string p = Path.Combine(inst, exeName);
+                    if (File.Exists(p)) exePaths.Add(p);
+                }
+                foreach (string pname in new[] { "HD-Player", "BstkHeadless" })
+                {
+                    foreach (var p in Process.GetProcessesByName(pname))
+                    {
+                        try
+                        {
+                            string fn = p.MainModule != null ? p.MainModule.FileName : null;
+                            if (!string.IsNullOrEmpty(fn) && File.Exists(fn)) exePaths.Add(fn);
+                        }
+                        catch { }
+                        finally { p.Dispose(); }
+                    }
+                }
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences"))
                 {
                     if (k != null)
                     {
-                        foreach (string exeName in new[] { "HD-Player.exe", "BstkHeadless.exe" })
-                        {
-                            string p = Path.Combine(inst, exeName);
-                            if (File.Exists(p))
-                                k.SetValue(p, "GpuPreference=2;", RegistryValueKind.String);
-                        }
+                        foreach (string ep in exePaths)
+                            k.SetValue(ep, "GpuPreference=2;", RegistryValueKind.String);
                     }
                 }
                 if (!_forceGpuRan)
@@ -639,6 +660,20 @@ namespace ElenxFrameGen
         {
             try
             {
+                // Clean up any orphaned Elenx FrameGen Boost schemes and ensure _savedPowerScheme isn't itself our temp scheme
+                string listOut = RunToolCapture("powercfg.exe", "/list", 2500);
+                Guid? fallbackBase = null;
+                var oldTemps = new List<string>();
+                foreach (Match lm in Regex.Matches(listOut, @"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\(([^)]+)\)"))
+                {
+                    string g = lm.Groups[1].Value;
+                    string nm = lm.Groups[2].Value.Trim();
+                    if (nm.Equals("Elenx FrameGen Boost", StringComparison.OrdinalIgnoreCase))
+                        oldTemps.Add(g);
+                    else if (!fallbackBase.HasValue && (nm.IndexOf("Balanced", StringComparison.OrdinalIgnoreCase) >= 0 || nm.IndexOf("High performance", StringComparison.OrdinalIgnoreCase) >= 0))
+                        fallbackBase = new Guid(g);
+                }
+
                 IntPtr ptr;
                 if (NativeMethods.PowerGetActiveScheme(IntPtr.Zero, out ptr) == 0 && ptr != IntPtr.Zero)
                 {
@@ -646,15 +681,49 @@ namespace ElenxFrameGen
                     _hasSavedPowerScheme = true;
                     NativeMethods.LocalFree(ptr);
 
-                    Guid highPerf = new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-                    uint rc = NativeMethods.PowerSetActiveScheme(IntPtr.Zero, ref highPerf);
-                    if (rc != 0)
-                        RunToolCapture("powercfg.exe", "/setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", 2500);
+                    if (oldTemps.Contains(_savedPowerScheme.ToString("D")) && fallbackBase.HasValue)
+                        _savedPowerScheme = fallbackBase.Value;
+                    foreach (string ot in oldTemps)
+                    {
+                        if (!ot.Equals(_savedPowerScheme.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                            RunToolCapture("powercfg.exe", "/delete " + ot, 2000);
+                    }
+
+                    // Create temporary unparked high-performance plan (works on Modern Standby laptops + desktops)
+                    string dupOut = RunToolCapture("powercfg.exe", "/duplicatescheme " + _savedPowerScheme.ToString("D"), 3000);
+                    Match gm = Regex.Match(dupOut, @"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+                    if (gm.Success)
+                    {
+                        _tempPowerScheme = new Guid(gm.Groups[1].Value);
+                        _hasTempPowerScheme = true;
+                        string tid = _tempPowerScheme.ToString("D");
+                        string batch = string.Format(
+                            "/c powercfg /changename {0} \"Elenx FrameGen Boost\" & " +
+                            "powercfg /setacvalueindex {0} SUB_PROCESSOR PROCTHROTTLEMIN 100 & " +
+                            "powercfg /setdcvalueindex {0} SUB_PROCESSOR PROCTHROTTLEMIN 100 & " +
+                            "powercfg /setacvalueindex {0} SUB_PROCESSOR PROCTHROTTLEMAX 100 & " +
+                            "powercfg /setacvalueindex {0} SUB_PROCESSOR CPMINCORES 100 & " +
+                            "powercfg /setdcvalueindex {0} SUB_PROCESSOR CPMINCORES 100 & " +
+                            "powercfg /setacvalueindex {0} SUB_PROCESSOR PERFBOOSTMODE 2 & " +
+                            "powercfg /setdcvalueindex {0} SUB_PROCESSOR PERFBOOSTMODE 2 & " +
+                            "powercfg /setacvalueindex {0} SUB_PCIEXPRESS ASPM 0 & " +
+                            "powercfg /setactive {0}", tid);
+                        RunToolCapture("cmd.exe", batch, 5000);
+                        Guid tg = _tempPowerScheme;
+                        NativeMethods.PowerSetActiveScheme(IntPtr.Zero, ref tg);
+                    }
+                    else
+                    {
+                        Guid highPerf = new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+                        uint rc = NativeMethods.PowerSetActiveScheme(IntPtr.Zero, ref highPerf);
+                        if (rc != 0)
+                            RunToolCapture("powercfg.exe", "/setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", 2500);
+                    }
                 }
             }
             catch { }
 
-            // HKCU GameDVR & FSE tuning (safe user-level)
+            // HKCU GameDVR & Fullscreen Optimizations tuning (reversible)
             try
             {
                 using (var gcs = Registry.CurrentUser.CreateSubKey(@"System\GameConfigStore"))
@@ -662,15 +731,24 @@ namespace ElenxFrameGen
                     if (gcs != null)
                     {
                         SaveAndSetReg(gcs, "GameDVR_Enabled", 0, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
+                        SaveAndSetReg(gcs, "GameDVR_FSEBehavior", 2, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
                         SaveAndSetReg(gcs, "GameDVR_FSEBehaviorMode", 2, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
+                        SaveAndSetReg(gcs, "GameDVR_HonorUserFSEBehaviorMode", 1, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
+                        SaveAndSetReg(gcs, "GameDVR_DXGIHonorFSEWindowsCompatible", 1, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
+                        SaveAndSetReg(gcs, "GameDVR_EFSEFeatureFlags", 0, RegistryValueKind.DWord, _savedHkcuGameDvr, "GameConfigStore");
                     }
                 }
             }
             catch { }
 
-            // HKLM MMCSS & Scheduler keys (applied cleanly only when running with admin write rights)
+            // HKLM MMCSS, HAGS & Scheduler keys (when admin rights available, cleanly reverted on Stop)
             try
             {
+                using (var gd = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", true))
+                {
+                    if (gd != null)
+                        SaveAndSetReg(gd, "HwSchMode", 2, RegistryValueKind.DWord, _savedHklmKernel, "GraphicsDrivers");
+                }
                 using (var pc = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\PriorityControl", true))
                 {
                     if (pc != null)
@@ -684,7 +762,10 @@ namespace ElenxFrameGen
                 using (var mm = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", true))
                 {
                     if (mm != null)
+                    {
                         SaveAndSetReg(mm, "SystemResponsiveness", 0, RegistryValueKind.DWord, _savedHklmKernel, "MMCSS");
+                        SaveAndSetReg(mm, "NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord, _savedHklmKernel, "MMCSS");
+                    }
                 }
                 using (var gm = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games", true))
                 {
@@ -692,6 +773,8 @@ namespace ElenxFrameGen
                     {
                         SaveAndSetReg(gm, "GPU Priority", 8, RegistryValueKind.DWord, _savedHklmKernel, "GamesTask");
                         SaveAndSetReg(gm, "Priority", 6, RegistryValueKind.DWord, _savedHklmKernel, "GamesTask");
+                        SaveAndSetReg(gm, "Scheduling Category", "High", RegistryValueKind.String, _savedHklmKernel, "GamesTask");
+                        SaveAndSetReg(gm, "SFIO Priority", "High", RegistryValueKind.String, _savedHklmKernel, "GamesTask");
                     }
                 }
             }
@@ -721,6 +804,12 @@ namespace ElenxFrameGen
                         RunToolCapture("powercfg.exe", "/setactive " + g.ToString("D"), 2500);
                     _hasSavedPowerScheme = false;
                 }
+                if (_hasTempPowerScheme)
+                {
+                    RunToolCapture("powercfg.exe", "/delete " + _tempPowerScheme.ToString("D"), 2500);
+                    _hasTempPowerScheme = false;
+                    _tempPowerScheme = Guid.Empty;
+                }
             }
             catch { }
 
@@ -736,6 +825,7 @@ namespace ElenxFrameGen
 
             try
             {
+                RestoreHklmSub(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "GraphicsDrivers");
                 RestoreHklmSub(@"SYSTEM\CurrentControlSet\Control\PriorityControl", "PriorityControl");
                 RestoreHklmSub(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", "Kernel");
                 RestoreHklmSub(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "MMCSS");
@@ -802,7 +892,14 @@ namespace ElenxFrameGen
                                 {
                                     NativeMethods.SetPriorityClass(hProc, NativeMethods.HIGH_PRIORITY_CLASS);
                                     NativeMethods.SetProcessPriorityBoost(hProc, false);
+                                    IntPtr procAff, sysAff;
+                                    if (NativeMethods.GetProcessAffinityMask(hProc, out procAff, out sysAff) && sysAff != IntPtr.Zero)
+                                        NativeMethods.SetProcessAffinityMask(hProc, sysAff);
                                 }
+
+                                // Memory Priority Normal (5) to prevent background page demotion
+                                int memPrio = 5;
+                                NativeMethods.SetProcessInformation(hProc, 0, ref memPrio, 4);
 
                                 // Disable EcoQoS + Timer Resolution throttling (with Win10 fallback)
                                 var pt = new NativeMethods.PROCESS_POWER_THROTTLING_STATE
@@ -938,6 +1035,21 @@ namespace ElenxFrameGen
             catch { }
         }
 
+        private bool IsAdbAccessEnabledInConf()
+        {
+            try
+            {
+                string confPath = ResolveConfPath();
+                if (!File.Exists(confPath)) return false;
+                string txt = File.ReadAllText(confPath, Encoding.UTF8);
+                Match m = Regex.Match(txt, @"^bst\.enable_adb_access=""([^""]*)""", RegexOptions.Multiline);
+                if (m.Success)
+                    return m.Groups[1].Value.Trim() == "1";
+            }
+            catch { }
+            return false;
+        }
+
         private List<string> DiscoverAdbTargets()
         {
             var ports = new List<string>();
@@ -959,6 +1071,18 @@ namespace ElenxFrameGen
             return ports;
         }
 
+        private bool IsAnyEmulatorProcessRunning()
+        {
+            foreach (string name in new[] { "HD-Player", "BstkHeadless" })
+            {
+                Process[] ps = Process.GetProcessesByName(name);
+                bool any = ps.Length > 0;
+                foreach (var p in ps) p.Dispose();
+                if (any) return true;
+            }
+            return false;
+        }
+
         private void CheckAdbStatus(bool reconnectIfNeeded)
         {
             _lastAdbCheckUtc = DateTime.UtcNow;
@@ -966,52 +1090,91 @@ namespace ElenxFrameGen
             if (!File.Exists(adb))
             {
                 _adbConnected = false;
+                _adbDisabledInConf = false;
                 _adbEndpoint = "No HD-Adb";
                 return;
             }
 
-            string outDevices = RunToolCapture(adb, "devices", 2500);
+            if (!IsAnyEmulatorProcessRunning())
+            {
+                _adbConnected = false;
+                _adbDisabledInConf = false;
+                _adbEndpoint = "Standby (No Emu)";
+                return;
+            }
+
+            // Respect user's Android Debug Bridge (ADB) toggle in Elenx Settings — NEVER show fake connected!
+            if (!IsAdbAccessEnabledInConf())
+            {
+                if (_adbConnected || _adbEndpoint.IndexOf("CONNECTED", StringComparison.OrdinalIgnoreCase) >= 0)
+                    RunToolCapture(adb, "disconnect", 1500);
+                _adbConnected = false;
+                _adbDisabledInConf = true;
+                _adbEndpoint = "OFF (Enable in Settings)";
+                return;
+            }
+            _adbDisabledInConf = false;
+
+            string outDevices = RunToolCapture(adb, "devices", 5500);
             string readyDev = ParseOnlineAdbDevice(outDevices);
             if (string.IsNullOrEmpty(readyDev) && reconnectIfNeeded)
             {
                 foreach (string ep in DiscoverAdbTargets())
                 {
-                    RunToolCapture(adb, "connect " + ep, 2500);
+                    RunToolCapture(adb, "connect " + ep, 4000);
                 }
-                outDevices = RunToolCapture(adb, "devices", 2500);
+                outDevices = RunToolCapture(adb, "devices", 4500);
                 readyDev = ParseOnlineAdbDevice(outDevices);
             }
 
             if (!string.IsNullOrEmpty(readyDev))
             {
-                _adbConnected = true;
-                _adbEndpoint = readyDev;
+                int pingRc;
+                string pingOut = RunToolCaptureEx(adb, string.Format("-s {0} shell echo ELENX_ADB_OK", readyDev), 3500, out pingRc);
+                if (pingRc == 0 && pingOut.IndexOf("ELENX_ADB_OK", StringComparison.Ordinal) >= 0)
+                {
+                    _adbConnected = true;
+                    _adbEndpoint = readyDev;
+                    return;
+                }
             }
-            else
-            {
-                _adbConnected = false;
-                _adbEndpoint = DetectEmulatorWindows().Count > 0 ? "Connecting ADB" : "No Emu Running";
-            }
+
+            _adbConnected = false;
+            _adbEndpoint = "Connecting ADB...";
         }
 
         private static string ParseOnlineAdbDevice(string output)
         {
             if (string.IsNullOrEmpty(output)) return null;
+            string fallback = null;
             foreach (string rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string line = rawLine.Trim();
                 if (line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase)) continue;
                 var parts = Regex.Split(line, @"\s+");
                 if (parts.Length >= 2 && parts[1].Equals("device", StringComparison.OrdinalIgnoreCase))
-                    return parts[0];
+                {
+                    if (parts[0].StartsWith("127.0.0.1:", StringComparison.OrdinalIgnoreCase))
+                        return parts[0];
+                    if (fallback == null) fallback = parts[0];
+                }
             }
-            return null;
+            return fallback;
         }
 
         private void ApplyAdbRuntimeBoosts()
         {
+            if (_adbDisabledInConf || !IsAdbAccessEnabledInConf())
+            {
+                _lastActionText = string.Format("Boosted ({0} • {1} FPS • ADB OFF in Settings)", _mode, _targetFps);
+                return;
+            }
             string adb = Path.Combine(ResolveInstallDir(), "HD-Adb.exe");
-            if (!File.Exists(adb) || !_adbConnected || string.IsNullOrEmpty(_adbEndpoint)) return;
+            if (!File.Exists(adb) || !_adbConnected || string.IsNullOrEmpty(_adbEndpoint))
+            {
+                _lastActionText = string.Format("Boosted ({0} • {1} FPS • Windows/GPU only)", _mode, _targetFps);
+                return;
+            }
 
             string sig = string.Format("{0}:{1}:{2}", _adbEndpoint, _targetFps, (int)_mode);
             _lastAdbApplyUtc = DateTime.UtcNow;
@@ -1026,12 +1189,27 @@ namespace ElenxFrameGen
             sb.Append("cmd thermalservice override-status 0 >/dev/null 2>&1; ");
             sb.Append("cmd power set-fixed-performance-mode-enabled true >/dev/null 2>&1; ");
             sb.Append("settings put global low_power 0; ");
+            sb.Append("settings put global game_mode_enabled true; ");
             sb.Append("settings put secure game_mode_enabled 1; ");
+            sb.Append("settings put global peak_refresh_rate ").Append(fpsStr).Append("; ");
+            sb.Append("settings put global min_refresh_rate ").Append(fpsStr).Append("; ");
+            sb.Append("settings put global user_refresh_rate ").Append(fpsStr).Append("; ");
+            sb.Append("settings put global gamemode_fps ").Append(fpsStr).Append("; ");
+            sb.Append("settings put global game_mode_max_framerate ").Append(fpsStr).Append("; ");
             sb.Append("settings put system peak_refresh_rate ").Append(fpsStr).Append("; ");
             sb.Append("settings put system min_refresh_rate ").Append(fpsStr).Append("; ");
             sb.Append("settings put system user_refresh_rate ").Append(fpsStr).Append("; ");
+            sb.Append("setprop persist.sys.NV_FPSLIMIT ").Append(fpsStr).Append("; ");
+            sb.Append("setprop debug.sf.frame_rate_multiple_threshold ").Append(fpsStr).Append("; ");
             sb.Append("setprop debug.egl.swapinterval ").Append(swapInt).Append("; ");
             sb.Append("setprop debug.hwui.disable_vsync true; ");
+            sb.Append("setprop debug.cpurend.vsync false; ");
+            sb.Append("setprop debug.gpurend.vsync false; ");
+            sb.Append("setprop ro.surface_flinger.running_without_sync 1; ");
+            sb.Append("setprop debug.sf.highfps 1; ");
+            sb.Append("setprop debug.sf.enable_hwc_vds 1; ");
+            sb.Append("setprop debug.egl.buffcount 4; ");
+            sb.Append("setprop persist.sys.ui.touch_delay 0; ");
             sb.Append("setprop debug.sf.latch_unsignaled ").Append(latch).Append("; ");
             sb.Append("setprop debug.sf.disable_backpressure ").Append(backp).Append("; ");
             sb.Append("setprop windowsmgr.max_events_per_sec 1000; ");
@@ -1055,9 +1233,18 @@ namespace ElenxFrameGen
             }
 
             string arg = string.Format("-s {0} shell \"{1}\"", _adbEndpoint, sb.ToString());
-            RunToolCapture(adb, arg, 4500);
-            _lastAppliedAdbSig = sig;
-            _lastActionText = string.Format("Boosted ({0} • {1} FPS • ADB synced)", _mode, _targetFps);
+            int rc;
+            RunToolCaptureEx(adb, arg, 4500, out rc);
+            if (rc == 0)
+            {
+                _lastAppliedAdbSig = sig;
+                _lastActionText = string.Format("Boosted ({0} • {1} FPS • ADB synced)", _mode, _targetFps);
+            }
+            else
+            {
+                _adbConnected = false;
+                _lastActionText = string.Format("Boosted ({0} • {1} FPS • ADB offline)", _mode, _targetFps);
+            }
         }
 
         private void EvaluateMemoryGuardian()
@@ -1196,6 +1383,7 @@ namespace ElenxFrameGen
             snap.BoostedProcesses = _boostedProcesses;
             snap.TimerResMs = _currentTimerMs;
             snap.AdbConnected = _adbConnected;
+            snap.AdbDisabledInConf = _adbDisabledInConf;
             snap.AdbEndpoint = _adbEndpoint;
             snap.TrimEvents = _trimEvents;
             snap.TotalTrimmedMb = _totalTrimmedMb;
@@ -1237,6 +1425,13 @@ namespace ElenxFrameGen
 
         private static string RunToolCapture(string exe, string args, int timeoutMs)
         {
+            int dummy;
+            return RunToolCaptureEx(exe, args, timeoutMs, out dummy);
+        }
+
+        private static string RunToolCaptureEx(string exe, string args, int timeoutMs, out int exitCode)
+        {
+            exitCode = -1;
             try
             {
                 var psi = new ProcessStartInfo(exe, args)
@@ -1255,6 +1450,10 @@ namespace ElenxFrameGen
                     {
                         try { p.Kill(); } catch { }
                     }
+                    else
+                    {
+                        exitCode = p.ExitCode;
+                    }
                     return so;
                 }
             }
@@ -1264,7 +1463,14 @@ namespace ElenxFrameGen
         public void Dispose()
         {
             _stopRequested = true;
-            if (_isActive) Stop();
+            if (_isActive)
+            {
+                _isActive = false;
+                DisableHighResTimer();
+                RestoreDwmAndWindows();
+                RestoreSystemAndPowerTuning();
+                ResetEmulatorPrioritiesToBaseline();
+            }
         }
     }
 }

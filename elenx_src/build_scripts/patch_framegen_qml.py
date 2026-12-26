@@ -284,6 +284,7 @@ def patch_framegen_sidebar_qml(hp_buf: bytearray):
     framegen_fns = '''function fToggleFrameGen(enable) {
         pIsFrameGenEnabled = enable
         if (enable) {
+            plrBackend.enableFpsDisplay(true)
             plrBackend.enableVsync(false)
             plrBackend.enableHighFps(true)
             plrBackend.setMaxFps(pFrameGenFps)
@@ -294,7 +295,7 @@ def patch_framegen_sidebar_qml(hp_buf: bytearray):
             uiBackend.confCommit()
             plrBackend.onTrimMemoryClicked()
             fShowToast("FrameGen ON (" + pFrameGenFps + " FPS)")
-            Qt.openUrlExternally("elenx-framegen://start?fps=" + pFrameGenFps + "&mode=" + pFrameGenMode + "&silent=1")
+            Qt.openUrlExternally("elenx-framegen://start/" + pFrameGenFps + "/" + pFrameGenMode + "/1")
         } else {
             fShowToast("FrameGen OFF")
             Qt.openUrlExternally("elenx-framegen://stop")

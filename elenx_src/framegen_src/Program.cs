@@ -171,8 +171,17 @@ namespace ElenxFrameGen
                 {
                     string rest = a.Substring("elenx-framegen://".Length).Trim('/');
                     int qIdx = rest.IndexOf('?');
-                    string action = qIdx >= 0 ? rest.Substring(0, qIdx) : rest;
-                    if (!string.IsNullOrEmpty(action)) kv.Add("action=" + action.ToLowerInvariant());
+                    string pathPart = (qIdx >= 0 ? rest.Substring(0, qIdx) : rest).Trim('/');
+                    string[] segs = pathPart.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (segs.Length >= 1 && !string.IsNullOrEmpty(segs[0])) kv.Add("action=" + segs[0].ToLowerInvariant());
+                    if (segs.Length >= 2)
+                    {
+                        int fv;
+                        if (int.TryParse(segs[1], out fv) && fv >= 60 && fv <= 400) kv.Add("fps=" + fv);
+                    }
+                    if (segs.Length >= 3 && !string.IsNullOrEmpty(segs[2])) kv.Add("mode=" + segs[2].ToLowerInvariant());
+                    if (segs.Length >= 4 && (segs[3] == "1" || segs[3].Equals("silent", StringComparison.OrdinalIgnoreCase) || segs[3].Equals("true", StringComparison.OrdinalIgnoreCase)))
+                        kv.Add("silent=1");
                     if (qIdx >= 0)
                     {
                         string qs = rest.Substring(qIdx + 1);
@@ -488,7 +497,18 @@ namespace ElenxFrameGen
             titleBar.Controls.Add(lblTag);
 
             _btnAdbStatus = new PillButton { Location = new Point(536, 12), Size = new Size(216, 30), Text = "ADB SEARCHING...", CornerRadius = 6 };
-            _btnAdbStatus.Click += delegate { _engine.TriggerScan(); };
+            _btnAdbStatus.Click += delegate
+            {
+                var st = _engine.GetSnapshot();
+                if (st.AdbDisabledInConf)
+                {
+                    MessageBox.Show(
+                        "Android Debug Bridge (ADB) abhi Elenx Settings me OFF hai.\n\n" +
+                        "Elenx Settings -> Advanced -> 'Android Debug Bridge (ADB)' ON karke 'Save changes' dabao, uske baad FrameGen real ADB connection detect karega.",
+                        "Elenx FrameGen - ADB Disabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                _engine.TriggerScan();
+            };
             titleBar.Controls.Add(_btnAdbStatus);
 
             _btnRestartAdb = new PillButton { Location = new Point(760, 12), Size = new Size(96, 30), Text = "RESTART ADB", CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8f) };
@@ -680,6 +700,7 @@ namespace ElenxFrameGen
             var s = _engine.GetSnapshot();
 
             _btnAdbStatus.IsEmeraldActive = s.AdbConnected;
+            _btnAdbStatus.IsDanger = !s.AdbConnected && s.AdbDisabledInConf;
             _btnAdbStatus.IsActive = false;
             _btnAdbStatus.Text = s.AdbConnected ? ("ADB CONNECTED • " + s.AdbEndpoint) : ("ADB • " + s.AdbEndpoint);
             _btnAdbStatus.Invalidate();
