@@ -433,20 +433,25 @@ print(f'  Replaced productName at {pn_idx}')
 c1 = patch_version_info_rsrc(hp, [('BlueStacks', 'Elenx'), ('BlueStack Systems', 'Elenx')])
 print(f'  Replaced VersionInfo fields: {c1}')
 
-# Replace qrcAssets (RCC2)
+from patch_framegen_qml import build_framegen_svgs, patch_framegen_sidebar_qml
+
+# Replace qrcAssets (RCC2) including Elenx FrameGen Sidebar SVGs
+qrc_replacements = {
+    'BlueStacksLogo.svg': logo_svg,
+    'BlueStacks5Beta.svg': beta_svg,
+    'bootBackgroundImage.jpg': boot_land,
+    'bootBackgroundImagePotrait.jpg': boot_port,
+    'Background.jpg': bg_jpg,
+}
+qrc_replacements.update(build_framegen_svgs())
 patch_qrc_assets_table(
     hp, 21506896, 21536768, 16781840, 677,
-    {
-        'BlueStacksLogo.svg': logo_svg,
-        'BlueStacks5Beta.svg': beta_svg,
-        'bootBackgroundImage.jpg': boot_land,
-        'bootBackgroundImagePotrait.jpg': boot_port,
-        'Background.jpg': bg_jpg,
-    }
+    qrc_replacements,
 )
 
-# Patch compressed QMLs (RCC1) and bump timestamps so qmlcache invalidates
+# Patch compressed QMLs (RCC1), inject FrameGen Sidebar button + popup, then bump timestamps
 patch_qml_zlib_streams(hp, 14488000, 15155000, is_mim=False)
+patch_framegen_sidebar_qml(hp)
 bump_rcc_timestamps(hp, 15429760, 145)
 
 # Replace PE icons

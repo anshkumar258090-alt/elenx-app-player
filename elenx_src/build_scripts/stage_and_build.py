@@ -245,6 +245,11 @@ open(os.path.join(PD_DST, 'bluestacks.conf'), 'w', encoding='utf-8', newline='\n
 assert 'gmail.com' not in conf and 'id617' not in conf, 'Personal email remained in bluestacks.conf!'
 assert 'OBS Virtual Camera' not in conf and 'High Definition Audio Device' not in conf, 'Host device remained in bluestacks.conf!'
 assert 'gl_win_screen="HDMI"' not in conf, 'Host monitor name remained in bluestacks.conf!'
+fg_built = os.path.join(BASE, 'elenx_src_repo', 'elenx_src', 'framegen_src', 'ElenxFrameGen.exe')
+assert os.path.exists(fg_built), f'Missing ElenxFrameGen.exe: {fg_built}'
+shutil.copy2(fg_built, os.path.join(STAGE, 'ProgramFiles', 'ElenxFrameGen.exe'))
+print('Staged ElenxFrameGen.exe into ProgramFiles:', os.path.getsize(fg_built))
+
 print('3) Building .NET 9 ElenxSetup.exe stub...')
 inst_src = os.path.join(BASE, 'installer_src')
 pub_dir = os.path.join(inst_src, 'publish')

@@ -788,6 +788,15 @@ internal class InstallerForm : Form
             using var cmd = ek.CreateSubKey(@"shell\open\command");
             cmd.SetValue("", $"\"{Path.Combine(installDir, "HD-Player.exe")}\" --instance Pie64 --cmd installApk --filepath \"%1\"");
         }
+        using (var fk = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Classes\elenx-framegen"))
+        {
+            fk.SetValue("", "URL:Elenx FrameGen Protocol");
+            fk.SetValue("URL Protocol", "");
+            using var di = fk.CreateSubKey("DefaultIcon");
+            di.SetValue("", Path.Combine(installDir, "ProductLogo.ico"));
+            using var cmd = fk.CreateSubKey(@"shell\open\command");
+            cmd.SetValue("", $"\"{Path.Combine(installDir, "ElenxFrameGen.exe")}\" \"%1\"");
+        }
 
         // Firewall rules & Dedicated GPU preference (matching official installer)
         RunExe("netsh.exe", "advfirewall firewall delete rule name=\"Elenx App Player\"", ignoreError: true, log: log);
@@ -1004,6 +1013,9 @@ internal class InstallerForm : Form
         CreateShortcut(Path.Combine(desktop, "Elenx.lnk"), playerExe, "--instance Pie64", installDir, playerIco, "Elenx App Player");
         CreateShortcut(Path.Combine(startMenu, "Elenx.lnk"), playerExe, "--instance Pie64", installDir, playerIco, "Elenx App Player");
         CreateShortcut(Path.Combine(startMenu, "Elenx Multi-Instance Manager.lnk"), mimExe, "", installDir, mimIco, "Elenx Multi-Instance Manager");
+        string fgExe = Path.Combine(installDir, "ElenxFrameGen.exe");
+        if (File.Exists(fgExe))
+            CreateShortcut(Path.Combine(startMenu, "Elenx FrameGen.lnk"), fgExe, "--open", installDir, playerIco, "Elenx FrameGen FPS & Latency Engine");
     }
 
     private static void CreateShortcut(string lnkPath, string target, string args, string workDir, string iconPath, string desc)
@@ -1022,9 +1034,21 @@ internal class InstallerForm : Form
 
     internal static void StopEmulatorProcesses()
     {
+        var fgProcs = Process.GetProcessesByName("ElenxFrameGen");
+        if (fgProcs.Length > 0)
+        {
+            try
+            {
+                string? fgExe = fgProcs[0].MainModule?.FileName;
+                if (!string.IsNullOrEmpty(fgExe))
+                    Process.Start(new ProcessStartInfo(fgExe, "--exit") { UseShellExecute = false, CreateNoWindow = true })?.WaitForExit(1200);
+            }
+            catch { }
+            foreach (var p in fgProcs) { try { p.WaitForExit(600); p.Dispose(); } catch { } }
+        }
         foreach (string procName in new[]
         {
-            "HD-Player", "HD-MultiInstanceManager", "BstkSVC", "BstkVMMgr", "BstkHeadless",
+            "HD-Player", "HD-MultiInstanceManager", "ElenxFrameGen", "BstkSVC", "BstkVMMgr", "BstkHeadless",
             "BlueStacksHelper", "BlueStacksAppplayerWeb", "HD-Agent", "BlueStacksServices",
             "HD-Adb", "HD-LogRotatorService", "BstkSDS"
         })
@@ -1263,6 +1287,8 @@ internal class UninstallForm : Form
 
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elenx", false); } catch { }
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\Elenx.Apk", false); } catch { }
+        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\elenx-framegen", false); } catch { }
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\elenx-framegen", false); } catch { }
         try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\HD-Player.exe", false); } catch { }
 
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -1274,7 +1300,7 @@ internal class UninstallForm : Form
 
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
-        foreach (var lnk in new[] { Path.Combine(desktop, "Elenx.lnk"), Path.Combine(startMenu, "Elenx.lnk"), Path.Combine(startMenu, "Elenx Multi-Instance Manager.lnk") })
+        foreach (var lnk in new[] { Path.Combine(desktop, "Elenx.lnk"), Path.Combine(startMenu, "Elenx.lnk"), Path.Combine(startMenu, "Elenx Multi-Instance Manager.lnk"), Path.Combine(startMenu, "Elenx FrameGen.lnk") })
         {
             try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
         }

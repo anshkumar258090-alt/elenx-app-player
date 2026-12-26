@@ -1,6 +1,8 @@
 ﻿bin/
 obj/
 publish/
+__pycache__/
+*.pyc
 *.exe
 *.7z
 *.vhd
